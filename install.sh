@@ -29,9 +29,12 @@ printf '%s  %s\n' "$jar_sha256" "$downloaded_jar" | sha256sum --check --status |
 
 install -d -m 755 /opt/beat-link-pi
 install -m 644 "$downloaded_jar" /opt/beat-link-pi/open-beat-control.jar
+install -m 644 "$script_dir/src/open_beat_control/core.clj" /opt/beat-link-pi/core.clj
+install -m 644 "$script_dir/start.clj" /opt/beat-link-pi/start.clj
 install -m 644 "$script_dir/beat-link-pi.service" /etc/systemd/system/beat-link-pi.service
 
 systemctl daemon-reload
-systemctl enable --now beat-link-pi.service
+systemctl enable beat-link-pi.service
+systemctl restart beat-link-pi.service
 
 echo "Installed. Check status with: systemctl status beat-link-pi.service"
