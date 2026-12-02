@@ -1,0 +1,14 @@
+[Unit]
+Description=Ableton Link to Pioneer Pro DJ Link bridge
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+ExecStart=/usr/bin/java -Djava.awt.headless=true -jar /opt/beat-link-pi/open-beat-control.jar --device-number 4 --bridge --ableton-master
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
