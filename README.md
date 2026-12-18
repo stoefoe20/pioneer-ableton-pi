@@ -2,14 +2,31 @@
 
 Headless bridge from Ableton Link to Pioneer Pro DJ Link on a Raspberry Pi 4.
 This project uses the existing [Open Beat Control](https://github.com/Deep-Symmetry/open-beat-control)
-program from Deep Symmetry; it does not rewrite Beat Link Trigger. It includes
-one modified entry-point file from the v0.1.1 release to fix a possible
-beat-sender startup issue.
+program from Deep Symmetry. The modified v0.1.1 entry point handles an
+asynchronous beat-sender startup and optionally skips background track analysis.
 
 The included systemd service starts at boot with **Full Sync** and Ableton Link
 as the tempo source. The Pi appears on Pro DJ Link as virtual player **4** and
 relays the Ableton tempo to Pioneer players that are set to Sync. The DJS-1000
 can use player 1, leaving 2 and 3 free for later.
+
+## Optional Wi-Fi panel
+
+Already running this bridge? Install **only** the [Dutch phone panel](link-panel/README.md)
+from this checkout. Connect the Pi and phone to a dedicated private Wi-Fi network first.
+The separate service leaves the running bridge and its network settings alone.
+
+```sh
+sudo ./link-panel/install.sh
+sudo cat /var/lib/link-panel/key
+```
+
+Open the URL printed by the installer and enter the code. To try the controls
+offline first, open [web/index.html](link-panel/web/index.html) from a local
+checkout in your browser. The demo never contacts the Pi.
+
+The guide includes a wiring plan for two SC6000M PRIME players, an X1850 PRIME,
+a DJS-1000 and the Pi, a downbeat test, and the optional `--sync-only` mode.
 
 ## Requirements
 
@@ -21,16 +38,16 @@ can use player 1, leaving 2 and 3 free for later.
 
 The bundled Carabiner binary supports Raspberry Pi Linux 32-bit, not the
 standard 64-bit ARM build. The installer checks the OS architecture and exits
-if it is not `armhf`. Open Beat Control 0.1.1 is an older upstream release and
-has not been tested by this project on a Pi 4 or DJS-1000.
+if it is not `armhf`. Open Beat Control 0.1.1 is an older upstream release.
+Recheck timing on your hardware after any change.
 
 ## Install on the Pi
 
-This repository is private. First configure GitHub access on the Pi (for
-example, add its SSH public key to your GitHub account), then clone and run:
+For a new bridge installation, clone the repository and run the main installer.
+If the repository is private, use your authenticated GitHub remote instead.
 
 ```sh
-git clone git@github.com:stoefoe20/pioneer-ableton-pi.git
+git clone https://github.com/stoefoe20/pioneer-ableton-pi.git
 cd pioneer-ableton-pi
 sudo ./install.sh
 ```
@@ -47,9 +64,6 @@ To update an existing installation, run from the cloned repository:
 git pull
 sudo ./install.sh
 ```
-
-Git must be configured to use the same SSH key used to clone the private
-repository. If needed, use `GIT_SSH_COMMAND` with that key for `git pull`.
 
 If Git is not installed yet:
 
@@ -87,8 +101,8 @@ The v0.1.1 bridge could request master status from another player and check
 the result before the asynchronous handoff completed. In that case it might
 never start its virtual player's beat sender. The patched entry point starts
 the virtual player in Full Sync even while the handoff is pending, and
-re-establishes the bridge when the virtual player comes back online. These
-changes have not yet been verified on the user's Pi and DJS-1000.
+re-establishes the bridge when the virtual player comes back online. Check the
+first beat of the bar as well as tempo after a handoff.
 
 When diagnosing missing beats, check the Pi's logs and use a packet capture on
 the Pioneer interface to see whether the Pi sends UDP packets on port 50001.
@@ -102,8 +116,9 @@ selects Carabiner Full Sync (`:full`) and makes the Pi's virtual player the
 Pro DJ Link tempo master so that it can relay the Ableton Link tempo. Full Sync
 is bidirectional, not a lock: pressing Master on a Pioneer device can hand
 Pro DJ Link master status to that device, after which the bridge may follow it.
-To return control to Ableton, appoint virtual player 4 as master again. The
-physical Master button does not necessarily do that automatically.
+The panel does not force the master role. In a rehearsal, restart the bridge
+to request it again if needed. This interrupts sync. Drum Machine mode on a
+DJS-1000 with compatible firmware prevents it from taking the master role.
 
 ### Service commands
 

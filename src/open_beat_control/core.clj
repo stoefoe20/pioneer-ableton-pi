@@ -73,6 +73,7 @@
    ["-d" "--device-number NUM" "Use fixed device # (overrides -r)"
     :parse-fn #(Long/parseLong %)
     :validate [#(<= 1 % 127) "Must be a number between 1 and 127"]]
+   [nil "--sync-only" "Skip track metadata, signatures and position services"]
    ["-B" "--bridge" "Use Carabiner to bridge to Ableton Link"]
    ["-a" "--ableton-master" "When bridging, Ableton Link tempo wins"]
    ["-b" "--beat-align" "When bridging, sync to beats only, not bars"]
@@ -132,11 +133,22 @@
   "Called when the Virtual CDJ has started successfully, to start up the
   full complement of metadata-related finders that we use."
   []
-  (timbre/info "Virtual CDJ running as Player" (.getDeviceNumber virtual-cdj))
   (.start metadata-finder)
   (.start crate-digger)
   (.start signature-finder)
   (.start time-finder))
+
+(defn- configure-player
+  "Keep status transmission and beat sync independent of track analysis."
+  [sync-only?]
+  (timbre/info "Virtual CDJ running as Player" (.getDeviceNumber virtual-cdj))
+  (when-not sync-only?
+    (start-other-finders)
+    (.setPassive metadata-finder true))
+  (when (util/real-player?)
+    (.setSendingStatus virtual-cdj true)
+    (when-not sync-only?
+      (.setPassive metadata-finder false))))
 
 (defn- establish-bridge-mode
   "Once we have both a Carabiner connection and the VirtualCDJ is
@@ -220,11 +232,7 @@
            (try
              (when (not (.isRunning virtual-cdj))
                (if (.start virtual-cdj (byte (:device-number options 0)))
-                 (do (start-other-finders)
-                     (.setPassive metadata-finder true)  ; Start out conservatively...
-                     (when (util/real-player?)  ; But no, we can use all the bells and whistles!
-                       (.setSendingStatus virtual-cdj true)
-                       (.setPassive metadata-finder false))
+                 (do (configure-player (:sync-only options))
                      (when (and (:bridge options) (carabiner/active?))
                        (establish-bridge-mode (:ableton-master options))))
                  (timbre/warn "Virtual CDJ failed to start.")))
