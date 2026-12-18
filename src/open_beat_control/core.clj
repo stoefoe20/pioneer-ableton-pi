@@ -11,6 +11,7 @@
             [open-beat-control.util :as util :refer [device-finder virtual-cdj beat-finder metadata-finder
                                                      signature-finder time-finder crate-digger]]
             [beat-carabiner.core :as carabiner]
+            [overtone.osc :as osc]
             [taoensso.timbre :as timbre])
   (:import [org.deepsymmetry.beatlink DeviceAnnouncementListener BeatListener DeviceUpdate
             MasterListener DeviceUpdateListener Util CdjStatus MixerStatus]
@@ -76,6 +77,7 @@
    [nil "--sync-only" "Skip track metadata, signatures and position services"]
    ["-B" "--bridge" "Use Carabiner to bridge to Ableton Link"]
    ["-a" "--ableton-master" "When bridging, Ableton Link tempo wins"]
+   [nil "--master-lock" "Reclaim the master role after a handoff in Ableton master mode"]
    ["-b" "--beat-align" "When bridging, sync to beats only, not bars"]
    ["-c" "--carabiner-port PORT" "When bridging, port # of Carabiner daemon"
     :default 17000
@@ -119,7 +121,9 @@
                         (if fixed
                           (> fixed 4)
                           (not (:real-player options))))
-               "Inconsistent options: ableton-master mode requires a real player number (1-4).")])))
+               "Inconsistent options: ableton-master mode requires a real player number (1-4).")
+             (when (and (:master-lock options) (not (and (:bridge options) (:ableton-master options))))
+               "--master-lock requires --bridge and --ableton-master.")])))
 
 (defn exit
   "Terminate execution with a message to the command-line user."
@@ -168,6 +172,98 @@
     (do
       (.setSynced virtual-cdj true)
       (carabiner/set-sync-mode :passive))))
+
+;; The masterChanged callback reports nil both for a local master and for
+;; no master. Always inspect the virtual player's actual master flag instead.
+(defn- master-sample []
+  (let [{:keys [running sync-mode link-bpm link-peers]} (carabiner/state)
+        online (and (.isRunning virtual-cdj) (.isSendingStatus virtual-cdj))
+        pi     (if online (int (.getDeviceNumber virtual-cdj)) 0)
+        own?   (and online (.isTempoMaster virtual-cdj))
+        other  (when (and online (not own?)) (.getTempoMaster virtual-cdj))
+        owner  (cond own? pi, other (int (.getDeviceNumber other)), :else 0)]
+    {:pi pi :owner owner
+     :ready (and online running (= sync-mode :full) (<= 1 pi 4)
+                 (pos? (or link-peers 0)) (pos? (or link-bpm 0))
+                 (or own? (not= pi owner)))}))
+
+(defn- initial-lock [enabled]
+  {:enabled (boolean enabled) :phase :waiting :attempts 0 :pi 0 :owner 0})
+
+(defn- advance-lock
+  "Pure transition. Times are monotonic milliseconds. Allow a normal handoff
+  to finish before requesting the role. Never retry indefinitely."
+  [state {:keys [ready pi owner] :as sample} now]
+  (let [{:keys [enabled attempts due phase held-since]} state
+        fresh (merge (initial-lock enabled) sample)
+        current (merge (dissoc state :held-since) sample)]
+    (cond
+      (not ready) fresh
+      (= pi owner)
+      ;; A single flickering status must not replenish the retry budget.
+      (if (and held-since (>= (- now held-since) 1000))
+        (assoc fresh :phase :held :held-since held-since)
+        (assoc current :phase :held :held-since (or held-since now)))
+
+      (= phase :failed) current
+      (and (not enabled) (not (#{:queued :requesting} phase)))
+      (assoc fresh :phase :free)
+      (and (nil? due) (not= phase :queued))
+      (assoc current :phase :settling :due (+ now 600))
+      (and due (< now due))
+      (assoc current :phase (if (zero? attempts) :settling :requesting))
+      (>= attempts 3) (assoc current :phase :failed)
+      :else (assoc current :phase :requesting :attempts (inc attempts) :due (+ now 1500)))))
+
+(defn- master-command [state command]
+  (let [{:keys [enabled phase ready pi owner]} state
+        reset-state (merge (initial-lock enabled) (select-keys state [:pi :owner :ready]))]
+    (case command
+      "lock" (if enabled state (assoc reset-state :enabled true))
+      "unlock" (assoc reset-state :enabled false)
+      "reclaim" (if (and ready (not= pi owner) (not (#{:queued :requesting} phase)))
+                  (assoc reset-state :phase :queued)
+                  state)
+      state)))
+
+(defn- tick-master! [guard now]
+  (locking guard
+    (let [old @guard
+          next-state (advance-lock old (master-sample) now)]
+      ;; Count even a failed send. A successful send is not a confirmed handoff.
+      (reset! guard next-state)
+      (when (and (= :failed (:phase next-state)) (not= :failed (:phase old)))
+        (timbre/warn "Master handoff not confirmed after three attempts. Retry from the panel."))
+      (when (> (:attempts next-state) (:attempts old))
+        (timbre/info "Requesting Link master, attempt" (:attempts next-state))
+        ;; The library releases any tempo-follow lock, uses the current Link
+        ;; tempo, requests a handoff and ensures the beat sender is running.
+        (carabiner/link-master true)))))
+
+(defn- master-handler [guard {:keys [src-host args] :as msg}]
+  ;; osc-clj 0.9.0 reports the source via InetSocketAddress.getHostName.
+  (when (and (#{"127.0.0.1" "localhost" "::1" "0:0:0:0:0:0:0:1"} src-host)
+             (= 1 (count args)) (#{"status" "lock" "unlock" "reclaim"} (first args)))
+    (let [{:keys [enabled phase pi owner attempts]}
+          (locking guard (swap! guard master-command (first args)))]
+      (server/respond msg "/pi/master" (int (if enabled 1 0)) (int pi)
+                      (int owner) (name phase) (int attempts)))))
+
+(defn- start-master-lock! [enabled]
+  (let [guard (atom (initial-lock enabled))]
+    (osc/osc-handle @server/server "/pi/master" (partial master-handler guard))
+    ;; Never sleep or initiate network handoffs on Beat Link's listener threads.
+    (doto (Thread.
+           (fn []
+             (while (not (.isInterrupted (Thread/currentThread)))
+               (try
+                 (tick-master! guard (quot (System/nanoTime) 1000000))
+                 (catch Exception e
+                   (timbre/warn e "Unable to check or reclaim the master role.")))
+               (Thread/sleep 150)))
+           "Link master monitor")
+      (.setDaemon true)
+      (.start))))
 
 (defn- connect-carabiner
   "Called when we are supposed to bridge to an Ableton Link session and
@@ -352,5 +448,7 @@
     (carabiner/set-latency (:latency options))
     (carabiner/set-sync-bars (not (:beat-align options)))
     (when (:bridge options)  ; We are supposed to bridge to Carabiner.
+      (when (:ableton-master options)
+        (start-master-lock! (:master-lock options)))
       (carabiner/add-disconnection-listener (fn [_] (connect-carabiner (:ableton-master options))))
       (connect-carabiner (:ableton-master options)))))

@@ -82,15 +82,40 @@ je het vorige netwerk. Controleer dat er geen routering tussen beide interfaces
 is ingeschakeld.
 </details>
 
-## 3. Installeer alleen het paneel
+## 3. Werk de bridge en het paneel bij
 
-Voer in een **bestaande** checkout op de Pi met werkende bridge uit. Bewaar
-eventuele eigen wijzigingen voordat je van branch wisselt.
+Voor de mastervergrendeling moet de **bridge** bijgewerkt zijn. Het paneel
+is optioneel. Plan de update buiten een set, want de bridge herstart en de
+synchronisatie valt even weg. Bewaar eigen aanpassingen aan de service.
+
+Haal de branch op een computer met internet op en kopieer de projectmap
+naar de offline Pi. Met internet kun je ook direct in de bestaande checkout
+op de Pi de branch bijwerken.
 
 ```sh
 git fetch origin
 git switch feature/link-panel
-sudo ./link-panel/install.sh
+git pull --ff-only
+```
+
+Voer vanuit de nieuwe projectmap op de Pi eerst de tests uit. De offline
+update controleert de bestaande JAR van OBC 0.1.1 en gebruikt de aanwezige
+Java-installatie. De installer vervangt de standaardservice. Controleer
+met `systemctl cat beat-link-pi.service` of een eigen `ExecStart` de
+opstartopties overschrijft. Voeg dan ook daar `--master-lock` toe.
+
+```sh
+java -cp /opt/beat-link-pi/open-beat-control.jar clojure.main test/bridge_start_test.clj &&
+  sudo ./install.sh --offline
+```
+
+De vergrendeling werkt nu ook zonder wifi. Voor de bediening op je telefoon
+gebruik je bij een bestaand paneel de volgende opdrachten. Bij een eerste
+installatie zonder `python3-aiohttp` gebruik je met internet
+`sudo ./link-panel/install.sh` zonder de optie `--offline`.
+
+```sh
+sudo ./link-panel/install.sh --offline
 sudo cat /var/lib/link-panel/key
 ```
 
@@ -121,7 +146,38 @@ starts gebruiken `~/.config/link-panel/key` en tonen de code in de terminal.
 Zonder netwerkoptie luistert het paneel alleen op 127.0.0.1. Gebruik
 `python3 link-panel/panel.py --help` voor afwijkende poorten.
 
-## 4. Stel de synchronisatie af
+## 4. Test MASTER op de DJS-1000
+
+Bij **Tempo master** staat de huidige master van PRO DJ LINK. **Pi · Ableton
+Link** betekent dat de Pi de masterrol heeft. De deelnemers aan Ableton Link
+kunnen nog steeds het tempo van hun sessie veranderen.
+
+1. Zet Sync op de DJS aan en controleer of er minstens één Link-peer is.
+   Bij **Masterlock aan** kun je het paneel sluiten. Druk tijdens een repetitie
+   op MASTER op de DJS. Als de DJS de rol overneemt, wacht de Pi 600 ms en
+   vraagt de rol terug. De Pi controleert elke 150 ms wie master is en doet
+   maximaal drie pogingen met 1,5 seconde ertussen.
+2. Controleer of de Pi weer master is. Luister naar het tempo en de eerste
+   tel van de maat. Een korte overname kan hoorbaar zijn. Controleer ook
+   de Sync-knop op de DJS. De Pi zet die niet automatisch aan.
+3. Blijft de DJS master, controleer de netwerkkabel en de Link-peers. Na
+   drie mislukte pogingen stopt de Pi met terugvragen. Kies **Pi master
+   maken** om het opnieuw te proberen. Een verzonden verzoek telt pas als
+   gelukt zodra de virtuele speler de masterrol meldt.
+4. Wil je de DJS bewust master laten blijven, zet **Masterlock** uit en
+   druk daarna op MASTER op de DJS. Met **Pi master maken** vraag je de rol
+   eenmalig terug. De vergrendeling blijft dan uit. Een tweede druk op de
+   fysieke MASTER-knop is geen betrouwbaar signaal voor de bridge.
+
+De vergrendeling volgt bij elke start van de bridge de optie `--master-lock`
+(standaard aan in de service). Een wijziging in het paneel geldt tot de
+volgende start van de bridge. Opnieuw verbinden met het paneel wijzigt niets.
+De Pi wacht met automatisch terugvragen als er geen andere Link-peer is
+of de bridge nog niet in Full Sync staat. De oorspronkelijke masteraanvraag
+bij het starten of opnieuw verbinden van de bridge blijft actief.
+Bij een oude bridge of ontbrekende status zijn beide knoppen uitgeschakeld.
+
+## 5. Stel de synchronisatie af
 
 1. Begin met de bestaande bridge, zonder aanpassingen. Controleer in het paneel
    of OBC en Carabiner bereikbaar zijn en of er Link-peers zijn. Carabiner
@@ -175,7 +231,7 @@ je die al had.
 ```ini
 [Service]
 ExecStart=
-ExecStart=/usr/bin/java -Djava.awt.headless=true -cp /opt/beat-link-pi/open-beat-control.jar clojure.main /opt/beat-link-pi/start.clj --device-number 4 --bridge --ableton-master --sync-only
+ExecStart=/usr/bin/java -Djava.awt.headless=true -cp /opt/beat-link-pi/open-beat-control.jar clojure.main /opt/beat-link-pi/start.clj --device-number 4 --bridge --ableton-master --master-lock --sync-only
 ```
 
 Herstart met `sudo systemctl restart beat-link-pi.service`. Vergelijk
@@ -190,7 +246,10 @@ je de bridge. Laat andere overrides intact.
 De webinterface gebruikt enkel `GET /api/status` en `POST /api/control` met
 een Bearer-code. De POST accepteert `{"mode":"bar","latency":20}` (ook per
 veld, `beat` of `bar`, 0–500 ms) of `{"player":1,"sync":true}` voor een
-waargenomen speler 1–3. Alleen de backend kent OSC en Carabiner. Eén lokale
+waargenomen speler 1–3. Stuur voor de masterrol een aparte opdracht met
+`{"master_lock":true}`, `{"master_lock":false}` of `{"reclaim":true}`.
+Het paneel leest de bevestigde status via `/pi/master`. Alleen de backend
+kent OSC en Carabiner. Eén lokale
 UDP-client gebruikt poort 17010, ontvangt op 17011 en deelt de status tussen
 alle browsers. Eén lokale TCP-client leest Carabiner-status op poort 17000.
 

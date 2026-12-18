@@ -80,6 +80,53 @@ class BridgeTests(unittest.TestCase):
         self.bridge.control({"player": 1, "sync": True})
         self.assertEqual(self.commands, [("/set-sync", -1), ("/set-sync", 1)])
 
+    def test_master_is_reported_by_the_bridge_not_inferred_from_osc_or_commands(self):
+        self.bridge.receive("/pi/master", [1, 4, 4, "held", 0])
+        self.bridge.receive("/master/none", [])
+        self.assertEqual(self.bridge.snapshot()["master"], 4)
+        self.bridge.control({"master_lock": False})
+        self.assertTrue(self.bridge.snapshot()["master_lock"]["enabled"])
+        self.bridge.receive("/pi/master", [0, 4, 1, "free", 0])
+        self.bridge.control({"reclaim": True})
+        self.assertEqual(self.bridge.snapshot()["master"], 1)
+        self.bridge.receive("/pi/master", [0, 4, 4, "held", 1])
+        self.assertEqual(self.bridge.snapshot()["master"], 4)
+        self.bridge.control({"master_lock": True})
+        self.assertEqual(self.commands, [("/pi/master", c) for c in ("unlock", "reclaim", "lock")])
+        self.assertEqual(self.bridge.snapshot()["sent"], {})
+
+    def test_reclaim_only_when_ready_and_not_in_flight(self):
+        for phase in ("waiting", "queued", "settling", "requesting", "held"):
+            self.bridge.receive("/pi/master", [1, 4, 4 if phase == "held" else 1, phase, 0])
+            with self.assertRaises(ConnectionError):
+                self.bridge.control({"reclaim": True})
+        self.bridge.receive("/pi/master", [1, 4, 1, "failed", 3])
+        self.bridge.link["peers"] = 0
+        with self.assertRaises(ConnectionError):
+            self.bridge.control({"reclaim": True})
+        self.bridge.link["peers"] = 1
+        self.bridge.control({"reclaim": True})
+        self.assertEqual(self.commands, [("/pi/master", "reclaim")])
+
+    def test_old_bridge_bad_packets_and_stale_lock_are_read_only(self):
+        for args in ([1, 4, 1, "free"], [1, 4, 1, "oops", 0], [1, 4, 1, "held", 4],
+                     [0, "4", 1, "free", 0], [0, 4, 1.0, "free", 0], [2, 4, 1, "free", 0]):
+            self.bridge.receive("/pi/master", args)
+        with self.assertRaises(ConnectionError):
+            self.bridge.control({"master_lock": False})
+        self.bridge.receive("/pi/master", [1, 4, 4, "held", 0])
+        for data in ({"master_lock": 1}, {"reclaim": 1}, {"reclaim": False},
+                     {"master_lock": False, "reclaim": True}, {"mode": "bar", "reclaim": True}):
+            with self.assertRaises(ValueError):
+                self.bridge.control(data)
+        self.now += 3
+        self.bridge.receive("/master/player", [1])
+        self.assertEqual(self.bridge.snapshot()["master"], 1)
+        self.assertIsNone(self.bridge.snapshot()["master_lock"])
+        with self.assertRaises(ConnectionError):
+            self.bridge.control({"reclaim": True})
+        self.assertFalse(self.commands)
+
     def test_no_spurious_beats_or_stale_devices(self):
         self.bridge.receive("/master/none", [])
         self.bridge.receive("/device/found", [33, "DJM-900", "169.254.1.33"])
@@ -145,7 +192,9 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
                     for msg in [("/master/none",), ("/device/found", 1, "DJS-1000", "169.254.1.1"),
                                 ("/sync/1", 1)]:
                         self.transport.sendto(osc.message(*msg), address)
-                if path.startswith("/set-"):
+                if path == "/pi/master" and args == ["status"]:
+                    self.transport.sendto(osc.message(path, 0, 4, 1, "free", 0), address)
+                elif path.startswith("/set-") or path == "/pi/master":
                     self.control.put_nowait((path, args))
 
         async def fake_link(reader, writer):
@@ -174,7 +223,7 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         await self.client.start_server()
         self.headers = {"Authorization": "Bearer fake-key-for-test"}
         for _ in range(50):
-            if bridge.players and bridge.link and bridge.link["bpm"] == 128:
+            if bridge.players and bridge.master_lock and bridge.link and bridge.link["bpm"] == 128:
                 break
             await asyncio.sleep(.01)
 
@@ -187,17 +236,22 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.get(path)).status, 404)
         self.assertEqual((await self.client.get("/api/status")).status, 401)
         self.assertEqual((await self.client.post("/api/control", json={"latency": 0})).status, 401)
+        self.assertEqual((await self.client.post("/api/control", json={"reclaim": True})).status, 401)
         self.assertTrue(self.obc.control.empty())
 
     async def test_end_to_end(self):
         data = await (await self.client.get("/api/status", headers=self.headers)).json()
         self.assertEqual(data["link"], {"peers": 2, "bpm": 128})
         self.assertEqual(data["players"][0]["name"], "DJS-1000")
+        self.assertEqual(data["master_lock"], dict(enabled=False, owner=1, pi=4, phase="free", attempts=0))
         self.assertEqual(data["sent"], {})
         self.assertTrue(self.obc.control.empty())
         for request, expected in [({"mode": "bar"}, ("/set-carabiner", ["beat-align", 1])),
                                   ({"latency": 15}, ("/set-carabiner", ["latency", 15])),
-                                  ({"player": 1, "sync": False}, ("/set-sync", [-1]))]:
+                                  ({"player": 1, "sync": False}, ("/set-sync", [-1])),
+                                  ({"master_lock": True}, ("/pi/master", ["lock"])),
+                                  ({"master_lock": False}, ("/pi/master", ["unlock"])),
+                                  ({"reclaim": True}, ("/pi/master", ["reclaim"]))]:
             response = await self.client.post("/api/control", headers=self.headers, json=request)
             self.assertEqual(response.status, 202)
             self.assertEqual(await asyncio.wait_for(self.obc.control.get(), 1), expected)

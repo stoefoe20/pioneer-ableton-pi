@@ -5,16 +5,19 @@ This project uses the existing [Open Beat Control](https://github.com/Deep-Symme
 program from Deep Symmetry. The modified v0.1.1 entry point handles an
 asynchronous beat-sender startup and optionally skips background track analysis.
 
-The included systemd service starts at boot with **Full Sync** and Ableton Link
-as the tempo source. The Pi appears on Pro DJ Link as virtual player **4** and
+The included systemd service starts at boot with **Full Sync**, Ableton Link
+as the tempo source and [automatic master recovery](#master-button-behavior)
+enabled. The Pi appears on Pro DJ Link as virtual player **4** and
 relays the Ableton tempo to Pioneer players that are set to Sync. The DJS-1000
 can use player 1, leaving 2 and 3 free for later.
 
 ## Optional Wi-Fi panel
 
-Already running this bridge? Install **only** the [Dutch phone panel](link-panel/README.md)
-from this checkout. Connect the Pi and phone to a dedicated private Wi-Fi network first.
-The separate service leaves the running bridge and its network settings alone.
+For master recovery, update the bridge from this branch first. The optional
+[Dutch phone panel](link-panel/README.md) shows the current master and lets
+you control recovery. Connect the Pi and phone to a dedicated private Wi-Fi
+network first. Installing just the panel leaves the bridge untouched and
+keeps the master controls disabled on older versions.
 
 ```sh
 sudo ./link-panel/install.sh
@@ -47,7 +50,7 @@ For a new bridge installation, clone the repository and run the main installer.
 If the repository is private, use your authenticated GitHub remote instead.
 
 ```sh
-git clone https://github.com/stoefoe20/pioneer-ableton-pi.git
+git clone --branch feature/link-panel https://github.com/stoefoe20/pioneer-ableton-pi.git
 cd pioneer-ableton-pi
 sudo ./install.sh
 ```
@@ -61,9 +64,16 @@ Restarting interrupts synchronization, so do not update during a performance.
 To update an existing installation, run from the cloned repository:
 
 ```sh
-git pull
+git fetch origin
+git switch feature/link-panel
+git pull --ff-only
 sudo ./install.sh
 ```
+
+For an offline update, transfer a copy of this branch to the Pi. Run
+`sudo ./install.sh --offline` to reuse the existing verified JAR and Java.
+If the panel is already installed, update it with
+`sudo ./link-panel/install.sh --offline`. No network profiles are changed.
 
 If Git is not installed yet:
 
@@ -111,14 +121,24 @@ being sent. A capture can contain IP addresses; redact them before sharing.
 
 ### Master button behavior
 
-The service starts Open Beat Control with `--bridge --ableton-master`, which
-selects Carabiner Full Sync (`:full`) and makes the Pi's virtual player the
-Pro DJ Link tempo master so that it can relay the Ableton Link tempo. Full Sync
-is bidirectional, not a lock: pressing Master on a Pioneer device can hand
-Pro DJ Link master status to that device, after which the bridge may follow it.
-The panel does not force the master role. In a rehearsal, restart the bridge
-to request it again if needed. This interrupts sync. Drum Machine mode on a
-DJS-1000 with compatible firmware prevents it from taking the master role.
+The service uses `--bridge --ableton-master --master-lock`. Full Sync allows
+a Pioneer player to take over. When the Pi loses the master role, it waits
+600 ms, then requests it back through Beat Carabiner up to three times,
+1.5 s apart. Recovery requires the virtual player to be sending status, an
+active Full Sync connection, a valid tempo and at least one other Link peer.
+The usual initial master request at startup or reconnection is unchanged.
+The monitor runs in the bridge even with Wi-Fi and the panel off.
+
+The panel shows the observed owner. After three unanswered attempts automatic
+requests stop. Use **Pi master maken** to retry. Turning **Masterlock** off
+cancels further automatic attempts until re-enabled or the bridge restarts.
+Omit `--master-lock` from your systemd override to start with recovery off.
+Keep `--bridge --ableton-master` to retain the panel controls.
+
+The DJS-1000 MASTER button can still cause a temporary handoff. The bridge
+observes the resulting role change and cannot rely on a second button event.
+Tempo or phase may shift. Rehearse a takeover and check Sync, tempo and bar
+alignment on the hardware before performing.
 
 ### Service commands
 

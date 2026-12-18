@@ -59,6 +59,19 @@
           </div>
           <div id="decks"></div>
           <p id="empty" class="muted">Wachten op spelers. Controleer de netwerkkabels en Open Beat Control.</p>
+          <div class="master">
+            <div class="headline">
+              <span class="eyebrow">Tempo master</span>
+              <strong id="owner">Onbekend</strong>
+            </div>
+            <div class="master-buttons">
+              <button class="sync" id="masterLock" aria-label="Mastervergrendeling" disabled>Masterlock —</button>
+              <button class="sync" id="reclaim" disabled>Pi master maken</button>
+            </div>
+            <p class="hint" id="masterInfo" role="status"></p>
+            <p class="hint warning" id="masterError" role="alert" hidden></p>
+            <button class="text-btn" id="simulate" hidden>Simuleer MASTER op de DJS-1000</button>
+          </div>
         </section>
         <section class="settings panel">
           <div class="headline">

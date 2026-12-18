@@ -7,7 +7,15 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != "--offline" ]; }; then
+    echo "Usage: sudo ./link-panel/install.sh [--offline]" >&2
+    exit 1
+fi
 if ! /usr/bin/python3 -c 'from aiohttp import web' 2>/dev/null; then
+    if [ "$#" -eq 1 ]; then
+        echo "Offline panel updates require python3-aiohttp to be installed already." >&2
+        exit 1
+    fi
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y python3-aiohttp
 fi

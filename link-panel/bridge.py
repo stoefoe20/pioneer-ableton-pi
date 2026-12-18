@@ -11,6 +11,7 @@ LOCAL = "127.0.0.1"
 POLL = 2
 STALE = 3 * POLL + 0.5
 STREAMS = ("/devices", "/beats", "/synced", "/tempos", "/master")
+MASTER_PHASES = ("waiting", "held", "settling", "queued", "free", "requesting", "failed")
 
 
 def tempo(value):
@@ -38,6 +39,8 @@ class Bridge(asyncio.DatagramProtocol):
         self.clock = clock
         self.players = {}
         self.master = None
+        self.master_lock = None
+        self.last_lock = -math.inf
         self.last_obc = self.last_link = self.last_error = -math.inf
         self.link = self.error = None
         self.sent = {}
@@ -54,7 +57,8 @@ class Bridge(asyncio.DatagramProtocol):
         except BaseException:
             self.rx.close()
             raise
-        self.tasks = [asyncio.create_task(task()) for task in (self.poll, self.monitor_link)]
+        self.tasks = [asyncio.create_task(task()) for task in
+                      (self.poll, self.monitor_link, self.monitor_master)]
 
     async def stop(self):
         for task in self.tasks:
@@ -85,6 +89,12 @@ class Bridge(asyncio.DatagramProtocol):
                                         for p in self.players.values()):
                     self.send("/beats", "stream")
             await asyncio.sleep(POLL)
+
+    async def monitor_master(self):
+        # The bridge supervises handoffs even when this panel is stopped.
+        while True:
+            self.send("/pi/master", "status")
+            await asyncio.sleep(.4 if self.master_lock else POLL)
 
     async def monitor_link(self):
         """One persistent, read-only client. Never push tempo or transport changes."""
@@ -127,7 +137,17 @@ class Bridge(asyncio.DatagramProtocol):
     def receive(self, path, args):
         now = self.clock()
         n = args[0] if args and type(args[0]) is int else None
-        if path == "/master/none" and not args:
+        if path == "/pi/master" and len(args) == 5:
+            enabled, pi, owner, phase, attempts = args
+            if (n not in (0, 1) or type(pi) is not int or not 0 <= pi <= 4
+                    or type(owner) is not int or not 0 <= owner <= 127
+                    or phase not in MASTER_PHASES
+                    or type(attempts) is not int or not 0 <= attempts <= 3):
+                return
+            self.master_lock = dict(enabled=bool(enabled), pi=pi or None, owner=owner or None,
+                                    phase=phase, attempts=attempts)
+            self.last_lock = now
+        elif path == "/master/none" and not args:
             self.master = None
         elif path == "/master/player" and n and 1 <= n <= 127:
             self.master = n
@@ -168,6 +188,8 @@ class Bridge(asyncio.DatagramProtocol):
 
     def expire(self):
         now = self.clock()
+        if now - self.last_lock >= 2:
+            self.master_lock = None
         if not self.online():
             self.master = None
             self.sent.clear()
@@ -188,7 +210,8 @@ class Bridge(asyncio.DatagramProtocol):
             fresh = self.clock() - deck.get("beat_at", -math.inf) < 1.8
             item["beat"] = deck.get("beat") if fresh else None
             decks.append(item)
-        return dict(obc=self.online(), link=self.link, master=self.master,
+        owner = self.master_lock["owner"] if self.master_lock else self.master
+        return dict(obc=self.online(), link=self.link, master=owner, master_lock=self.master_lock,
                     players=decks, sent=dict(self.sent), error=self.error)
 
     def control(self, data):
@@ -198,6 +221,21 @@ class Bridge(asyncio.DatagramProtocol):
             raise ValueError("Lege of ongeldige opdracht.")
         if not self.online():
             raise ConnectionError("Open Beat Control is niet bereikbaar.")
+        if data.keys() in ({"master_lock"}, {"reclaim"}):
+            if "master_lock" in data and type(data["master_lock"]) is bool:
+                command = "lock" if data["master_lock"] else "unlock"
+            elif data.get("reclaim") is True:
+                command = "reclaim"
+            else:
+                raise ValueError("Ongeldige masteropdracht.")
+            status = self.master_lock
+            if not status:
+                raise ConnectionError("De bridge meldt geen actuele masterstatus.")
+            if command == "reclaim" and (not self.link or not self.link["peers"]
+                                         or status["phase"] not in ("free", "failed")):
+                raise ConnectionError("Terugvragen kan nu niet. Controleer de masterstatus.")
+            self.send("/pi/master", command)
+            return
         if data.keys() == {"player", "sync"}:
             n, enabled = data["player"], data["sync"]
             if (type(n) is not int or n not in range(1, 4) or n not in self.players
