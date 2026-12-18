@@ -6,7 +6,7 @@ After=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
-ExecStart=/usr/bin/java -Djava.awt.headless=true -cp /opt/beat-link-pi/open-beat-control.jar clojure.main /opt/beat-link-pi/start.clj --device-number 4 --bridge --ableton-master
+ExecStart=/usr/bin/java -Djava.awt.headless=true -cp /opt/beat-link-pi/open-beat-control.jar clojure.main /opt/beat-link-pi/start.clj --device-number 4 --bridge --ableton-master --master-lock
 Restart=on-failure
 RestartSec=10
 

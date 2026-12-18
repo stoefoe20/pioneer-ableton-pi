@@ -18,17 +18,29 @@ jar_sha256=76affbdfdfa3bbb8e6c042186b77716202824a4452b95815f646a02a6c095666
 downloaded_jar=$(mktemp)
 trap 'rm -f "$downloaded_jar"' 0 HUP INT TERM
 
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl default-jre-headless
-
-curl --fail --location --silent --show-error "$jar_url" --output "$downloaded_jar"
+if [ "$#" -eq 1 ] && [ "$1" = "--offline" ]; then
+    test -x /usr/bin/java && test -r /opt/beat-link-pi/open-beat-control.jar || {
+        echo "Offline updates require Java and the installed Open Beat Control 0.1.1 JAR." >&2
+        exit 1
+    }
+    cp /opt/beat-link-pi/open-beat-control.jar "$downloaded_jar"
+elif [ "$#" -eq 0 ]; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl default-jre-headless
+    curl --fail --location --silent --show-error "$jar_url" --output "$downloaded_jar"
+else
+    echo "Usage: sudo ./install.sh [--offline]" >&2
+    exit 1
+fi
 printf '%s  %s\n' "$jar_sha256" "$downloaded_jar" | sha256sum --check --status || {
-    echo "SHA-256 verification failed for the downloaded upstream JAR." >&2
+    echo "SHA-256 verification failed for the upstream JAR." >&2
     exit 1
 }
 
 install -d -m 755 /opt/beat-link-pi
-install -m 644 "$downloaded_jar" /opt/beat-link-pi/open-beat-control.jar
+if [ "$#" -eq 0 ]; then
+    install -m 644 "$downloaded_jar" /opt/beat-link-pi/open-beat-control.jar
+fi
 install -m 644 "$script_dir/src/open_beat_control/core.clj" /opt/beat-link-pi/core.clj
 install -m 644 "$script_dir/start.clj" /opt/beat-link-pi/start.clj
 install -m 644 "$script_dir/beat-link-pi.service" /etc/systemd/system/beat-link-pi.service
