@@ -5,3 +5,10 @@ managed_components/
 dependencies.lock
 vendor/
 *.bin
+.pio/
+.vscode/*
+!.vscode/extensions.json
+sdkconfig.esp32
+sdkconfig.esp32s3
+sdkconfig.*.old
+compile_commands.json

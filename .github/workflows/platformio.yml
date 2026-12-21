@@ -1,0 +1,41 @@
+name: PlatformIO
+on:
+  push:
+    branches: [feature/esp32]
+    paths: ['esp32/**', '!esp32/README.md', 'link-panel/web/**', '.github/workflows/platformio.yml']
+  pull_request:
+    paths: ['esp32/**', '!esp32/README.md', 'link-panel/web/**', '.github/workflows/platformio.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [esp32s3, esp32]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: esp32
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install platformio==6.2.0
+      - run: pio run -e ${{ matrix.target }}
+      - name: Check firmware, embedded panel and target settings
+        run: |
+          target="${{ matrix.target }}"
+          test -s ".pio/build/$target/firmware.bin"
+          test -s ".pio/build/$target/assets.inc"
+          grep -Fx "CONFIG_IDF_TARGET=\"$target\"" "sdkconfig.$target"
+          grep -Fx "CONFIG_LWIP_AUTOIP=y" "sdkconfig.$target"
+          grep -Fx "CONFIG_ETH_SPI_ETHERNET_W5500=y" "sdkconfig.$target"
+          grep -Fx "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y" "sdkconfig.$target"
+          grep -Fx "CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y" "sdkconfig.$target"
