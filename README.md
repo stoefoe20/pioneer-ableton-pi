@@ -1,5 +1,9 @@
 # Pioneer Ableton Pi
 
+**ESP32 experiment** · See the [ESP32-S3 and ESP32 guide](esp32/README.md)
+for the standalone W5500 firmware, wiring, installation and rehearsal checks.
+Use a single bridge on the DJ network. Both versions use player 4.
+
 Headless bridge from Ableton Link to Pioneer Pro DJ Link on a Raspberry Pi 4.
 This project uses the existing [Open Beat Control](https://github.com/Deep-Symmetry/open-beat-control)
 program from Deep Symmetry. The modified v0.1.1 entry point handles an

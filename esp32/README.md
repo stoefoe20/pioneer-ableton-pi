@@ -1,0 +1,198 @@
+# Link Bridge voor ESP32
+
+Dit prototype koppelt de Ableton Link-sessie van twee Denon SC6000M PRIME-spelers aan
+één Pioneer DJS-1000. De ESP32 verzorgt de klok en het webpaneel. Je kunt de
+telefoon loskoppelen en hebt tijdens gebruik geen laptop of internet nodig.
+De firmware gebruikt de C++-bibliotheek van Ableton en maakt de benodigde
+PRO DJ LINK-berichten zelf.
+
+**Test eerst buiten een optreden. Ontkoppel de Raspberry Pi voordat je de
+ESP op de X1850 aansluit.** Beide gebruiken virtuele speler 4. Bij een
+nummerconflict stopt de ESP de uitvoer. Los het conflict op en maak de
+ethernetverbinding opnieuw of herstart de ESP.
+
+## 1. Kies het juiste bord
+
+| W5500-signaal | Waveshare ESP32-S3-ETH | ESP32-WROOM-32 met losse W5500 |
+|---|---:|---:|
+| MISO | GPIO12 | GPIO19 |
+| MOSI | GPIO11 | GPIO23 |
+| SCLK | GPIO13 | GPIO18 |
+| CS | GPIO14 | GPIO27 |
+| RST | GPIO9 | GPIO26 |
+| INT | GPIO10 | GPIO25 |
+
+De S3-configuratie volgt de [pintabel van Waveshare](https://docs.waveshare.com/ESP32-S3-ETH/Development-Environment-Setup-Arduino#10_eth_dhcp).
+Bij een ander bord bepaal je de pinnen aan de hand van het schema en stel je
+ze in via `idf.py menuconfig` onder **Link Bridge • W5500**. Een RJ45-aansluiting
+zegt op zichzelf niets over de controller. Deze versie verwacht een W5500
+op SPI, inclusief interrupt en reset. Een LAN8720 of ander type vereist een
+andere driver en aansluitingen. Gebruik bij een losse module 3,3 V-logica,
+een gedeelde massa en de voeding volgens de documentatie van de module.
+
+De twee profielen zijn voor dualcore chips met minimaal 4 MB flash. Er is
+geen PSRAM vereist in de build. Controleer het vrije geheugen, de timing
+en de netwerkstabiliteit op het juiste bord, ook als het paneel openstaat.
+
+### Resultaat van de eerste build
+
+[Build a23fc93](https://github.com/stoefoe20/pioneer-ableton-pi/actions/runs/50798630612)
+is voor beide chips gecompileerd met ESP-IDF 5.5.2 en zonder PSRAM.
+De onderstaande getallen komen uit de build en beschrijven uitsluitend
+flashgebruik. De applicatiepartitie is op beide targets 1.536.000 bytes.
+
+| Doel | Applicatie in bytes | Vrij in de partitie | Firmware met broncode |
+|---|---:|---:|---|
+| ESP32-S3 | 1.186.160 | 23% | [Download S3](https://github.com/stoefoe20/pioneer-ableton-pi/actions/runs/50798630612/artifacts/17436143304) |
+| ESP32 | 1.192.416 | 22% | [Download ESP32](https://github.com/stoefoe20/pioneer-ableton-pi/actions/runs/50798630612/artifacts/17435982977) |
+
+De ZIP-bestanden van deze build zijn tot 20 januari 2027 beschikbaar. De
+chip-ID, GPIO-configuratie, checksums en het ingeschakelde AutoIP zijn in
+beide downloads gecontroleerd. De eerste fysieke test staat nog open.
+
+## 2. Zet de firmware op het bord
+
+### Met een kant-en-klare build
+
+Open [GitHub Actions](https://github.com/stoefoe20/pioneer-ableton-pi/actions?query=branch%3Afeature%2Fesp32)
+en kies een geslaagde firmwarebuild. Log in op GitHub om de artifacts te
+downloaden. Pak het juiste ZIP-bestand uit. De bundel bevat een samengevoegde
+flashimage, de broncode en SHA-256-controlesommen. De artifacts verlopen na
+30 dagen. Je kunt de firmware ook zelf bouwen.
+
+| Bord | Artifact | Flashimage |
+|---|---|---|
+| Waveshare ESP32-S3-ETH | `link-bridge-esp32s3-w5500` | `link-bridge-esp32s3.bin` |
+| Klassieke ESP32 met de tabel hierboven | `link-bridge-esp32-w5500` | `link-bridge-esp32.bin` |
+
+Gebruik een testbord. Flashen overschrijft de bestaande firmware en kan
+instellingen wissen. Maak eerst een back-up als je deze nog nodig hebt.
+Vervang `COM4` door je eigen poort, bijvoorbeeld `/dev/ttyACM0` of
+`/dev/ttyUSB0`. Voer met [esptool 5](https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/basic-commands.html)
+in de uitgepakte map alleen de opdracht voor jouw bord uit.
+
+**ESP32-S3**
+
+```sh
+python -m esptool --chip esp32s3 --port COM4 write-flash 0x0 link-bridge-esp32s3.bin
+```
+
+**Klassieke ESP32**
+
+```sh
+python -m esptool --chip esp32 --port COM4 write-flash 0x0 link-bridge-esp32.bin
+```
+
+De [samengevoegde images](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-guides/tools/idf-py.html)
+beginnen op offset 0. Het losse bestand `build/link_bridge.bin` uit een lokale
+compilatie bevat alleen de applicatie en heeft een andere offset.
+
+### Zelf bouwen met ESP-IDF
+
+Gebruik Git en de [ESP-IDF 5.5.2-omgeving](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/get-started/index.html).
+De eerste build heeft internet nodig voor Link en Asio. De Raspberry Pi-installer
+is hier niet nodig. Voer in de ESP-IDF-shell uit en vervang `esp32s3` door
+`esp32` voor de klassieke variant.
+
+```sh
+git clone --branch feature/esp32 https://github.com/stoefoe20/pioneer-ableton-pi.git
+cd pioneer-ableton-pi/esp32
+sh prepare.sh
+idf.py set-target esp32s3
+idf.py menuconfig
+idf.py build size
+idf.py -p COM4 flash monitor
+```
+
+Met Windows zonder sh kun je in de map `esp32` de stap `sh prepare.sh`
+vervangen door `git clone --depth 1 --branch Link-3.1.5 https://github.com/Ableton/link.git vendor/link`.
+Controleer dat `git -C vendor/link rev-parse HEAD` gelijk is aan
+`45931b8bd2a7066f1950f2a0beab81a0c51f28fe`. Werk je vanuit het bijgeleverde
+`source.tar.gz`, dan staan de headers, dependencies en het doelprofiel er
+al in. Start dan in de uitgepakte map `esp32` met `idf.py build size`.
+
+## 3. Verbind de telefoon en de spelers
+
+1. Open de seriële monitor op **115200 baud** en druk op RESET. Bij de start
+   verschijnen de netwerknaam, het wifi-wachtwoord en een aparte paneelcode.
+   De ESP genereert beide lokaal en bewaart ze in NVS. Houd seriële logs privé.
+2. Verbind je telefoon met **LinkBridge-XXXX** en kies verbonden blijven
+   zonder internet. Je telefoon krijgt via DHCP een adres op het wifi-netwerk.
+   Open [http://192.168.77.1/](http://192.168.77.1/) en voer de paneelcode in.
+   Gebruik alleen eigen apparaten op dit netwerk. Het paneel gebruikt HTTP.
+3. Haal de Pi van de DJ-switch. Laat de Denons op hun bestaande genummerde
+   X1850-poorten en zet Ableton Link aan op beide spelers. Verbind de
+   DJS-1000 met een vrije LINK-poort en de W5500 met de PC-poort.
+4. Stel de DJS-1000 in als speler **1**, met **PRO DJ LINK** als syncbron.
+   Zet Sync aan. Houd speler **4** vrij. De ESP wacht eerst op herkenbare
+   DJS-pakketten en minstens één andere Link-deelnemer.
+5. Ethernet gebruikt DHCP met automatische IPv4-link-local als terugval.
+   Zonder router horen de apparaten op hetzelfde lokale netwerk te zitten,
+   meestal met adressen in `169.254.0.0/16`. De ESP draait uitsluitend op
+   zijn wifi een DHCP-server. Er is geen routering tussen wifi en de DJ-switch.
+   Gebruik op ethernet een ander subnet dan `192.168.77.0/24`.
+6. Controleer **DJ-netwerk**, het aantal Link-peers en **Beats verzonden**.
+   Bij een onduidelijk probleem met de mixer kun je alle vier de apparaten
+   tijdelijk op een losse unmanaged switch testen.
+
+## 4. Controleer de muziek
+
+- Speel een loop op 120 BPM met een duidelijk accent op de eerste tel.
+  Start op de DJS een patroon met een ander herkenbaar accent. Controleer
+  de eerste tel op gehoor. Het webpaneel ververst de status enkele keren
+  per seconde en is geen meetinstrument voor audiotiming.
+- **Maat** gebruikt een quantum van vier tellen. **Beat** volgt de afzonderlijke
+  beatgrenzen en telt vanaf de lokale start door. Het tempo komt uit Ableton
+  Link. De bridge leest het gezamenlijke tempo en schrijft geen tempo terug.
+- **Latencycompensatie** verstuurt beats eerder. Begin bij 20 ms en verander
+  één instelling tegelijk. Een wissel van uitlijning, tempo of compensatie
+  kan een tel overslaan. Werk eerst met kleine stappen.
+- Test 120 → 128 BPM. Controleer opnieuw de downbeat. Verbreek de wifi,
+  verbind opnieuw en kijk of het aantal verzonden beats blijft oplopen.
+  Vergelijk minimaal tien minuten met en zonder telefoon. Noteer het laagste
+  vrije geheugen uit de seriële log en luister of de timing verandert.
+- **Masterlock** staat standaard aan. Als de DJS master wordt, wacht de ESP
+  600 ms en vraagt de rol maximaal drie keer terug met 1,5 s tussenruimte.
+  Bij een actieve andere master wacht de ESP op de overdrachtsstatus van de DJS.
+  Bij een mislukte overdracht kun je **ESP32 master maken** gebruiken. Bij
+  uitgeschakelde masterlock blijft deze handmatige keuze eenmalig. De ESP
+  volgt in deze stand geen tempo terug van de DJS naar Link.
+- Zet Link op alle deelnemers uit. Na detectie van het verlies stopt de ESP
+  met verzenden. Test ook het loshalen van de kabel en het opnieuw aanmelden.
+  Voor terugkeer naar de Pi koppel je eerst de ESP los.
+
+## Afbakening en tests
+
+Deze eerste firmware ondersteunt één DJS-1000 op 1, virtuele speler 4, een
+vierkwartsmaat en 20–300 BPM. De virtuele speler zendt een doorlopende
+beatgrid zodra hij master is. Transport, audio, trackmetadata en quantisatie
+van individuele samples blijven bij de spelers. De masterstatus beschrijft
+de lokale protocolstatus. Controleer op de DJS of Sync en de downbeat volgen.
+Paneelinstellingen blijven actief zolang de ESP aanstaat. Het wifi-wachtwoord
+en de paneelcode blijven ook na herstart behouden.
+
+De hosttests simuleren verlies en herstel van de masterrol, onvolledige
+pakketten, botsende spelernummers en vier tijdlijnen van tien minuten.
+GitHub Actions controleert ook of de Beat Link-decoder uit OBC 0.1.1
+de berichten correct leest. Dit toetst de berichtinhoud. Ethernetvertraging,
+geheugen onder belasting en muzikale timing vereisen fysieke apparatuur.
+
+```sh
+g++ -std=c++17 -I main -Wall -Wextra -Werror test/bridge.cpp -o /tmp/test-bridge
+/tmp/test-bridge
+```
+
+### Bouwstenen
+
+- [Ableton Link 3.1.5](https://github.com/Ableton/link/tree/Link-3.1.5) met
+  een beperkte adrestoewijzing voor ethernet in `main/ethernet`.
+  Zie de [licentie van Ableton](https://github.com/Ableton/link/blob/Link-3.1.5/LICENSE.md).
+  De nieuwe firmwarecode in deze map gebruikt GPL-2.0-or-later.
+- [ESP-IDF W5500](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/network/esp_eth.html)
+  en [Asio voor ESP-IDF](https://components.espressif.com/components/espressif/asio).
+- Deep Symmetry beschrijft [aanmelding](https://djl-analysis.deepsymmetry.org/djl-analysis/startup.html),
+  [status](https://djl-analysis.deepsymmetry.org/djl-analysis/vcdj.html),
+  [beats](https://djl-analysis.deepsymmetry.org/djl-analysis/beats.html)
+  en [masteroverdracht](https://djl-analysis.deepsymmetry.org/djl-analysis/sync.html).
+  Deze protocolbeschrijving is gebaseerd op waarnemingen. De firmware is
+  experimenteel en heeft geen apparaatcertificering.
