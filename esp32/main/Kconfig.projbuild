@@ -1,0 +1,26 @@
+menu "Link Bridge • W5500"
+    config DJ_MISO
+        int "MISO"
+        default 12 if IDF_TARGET_ESP32S3
+        default 19
+    config DJ_MOSI
+        int "MOSI"
+        default 11 if IDF_TARGET_ESP32S3
+        default 23
+    config DJ_SCLK
+        int "Clock"
+        default 13 if IDF_TARGET_ESP32S3
+        default 18
+    config DJ_CS
+        int "Chip select"
+        default 14 if IDF_TARGET_ESP32S3
+        default 27
+    config DJ_RESET
+        int "Reset"
+        default 9 if IDF_TARGET_ESP32S3
+        default 26
+    config DJ_IRQ
+        int "Interrupt"
+        default 10 if IDF_TARGET_ESP32S3
+        default 25
+endmenu
