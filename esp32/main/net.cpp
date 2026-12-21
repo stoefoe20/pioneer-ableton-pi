@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "net.hpp"
 #include <cstdio>
+#include "lwip/inet.h"
 #include <cstring>
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -30,9 +31,9 @@ static void loadSecret(nvs_handle_t nvs, const char* name, char (&secret)[33]) {
 static void startAP(char (&key)[33]) {
     auto* ap = esp_netif_create_default_wifi_ap();
     esp_netif_ip_info_t info{};
-    IP4_ADDR(&info.ip, 192,168,77,1);
+    info.ip.addr = inet_addr("192.168.77.1");
     info.gw = info.ip;
-    IP4_ADDR(&info.netmask, 255,255,255,0);
+    info.netmask.addr = inet_addr("255.255.255.0");
     ESP_ERROR_CHECK(esp_netif_dhcps_stop(ap));
     ESP_ERROR_CHECK(esp_netif_set_ip_info(ap, &info));
     ESP_ERROR_CHECK(esp_netif_dhcps_start(ap));
@@ -81,7 +82,7 @@ void Network::start() {
     dev.clock_speed_hz = 20 * 1000 * 1000;
     dev.spics_io_num = CONFIG_DJ_CS;
     dev.queue_size = 12;
-    auto spi = ETH_W5500_DEFAULT_CONFIG(SPI2_HOST, &dev);
+    eth_w5500_config_t spi = ETH_W5500_DEFAULT_CONFIG(SPI2_HOST, &dev);
     spi.int_gpio_num = CONFIG_DJ_IRQ;
     eth_mac_config_t mc = ETH_MAC_DEFAULT_CONFIG();
     eth_phy_config_t pc = ETH_PHY_DEFAULT_CONFIG();
