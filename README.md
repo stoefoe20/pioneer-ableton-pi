@@ -2,6 +2,8 @@
 
 **ESP32 experiment** · See the [ESP32-S3 and ESP32 guide](esp32/README.md)
 for the standalone W5500 firmware, wiring, installation and rehearsal checks.
+For [PlatformIO in VS Code](esp32/README.md#met-platformio-in-vs-code), open
+the `esp32` folder of this checkout. Select `esp32s3` (default) or `esp32`.
 Use a single bridge on the DJ network. Both versions use player 4.
 
 Headless bridge from Ableton Link to Pioneer Pro DJ Link on a Raspberry Pi 4.

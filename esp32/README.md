@@ -52,6 +52,46 @@ beide downloads gecontroleerd. De eerste fysieke test staat nog open.
 
 ## 2. Zet de firmware op het bord
 
+### Met PlatformIO in VS Code
+
+De [PlatformIO-builds voor beide borden](https://github.com/stoefoe20/pioneer-ableton-pi/actions/runs/50820637179)
+zijn getest met PlatformIO Core 6.2.0 en het platform Espressif 32 6.13.0
+met ESP-IDF 5.5.3.
+
+1. Installeer [PlatformIO IDE](https://marketplace.visualstudio.com/items?itemName=platformio.platformio-ide)
+   en zorg dat het commando `git` beschikbaar is. Haal de volledige branch
+   [feature/esp32](https://github.com/stoefoe20/pioneer-ableton-pi/tree/feature/esp32)
+   op. Houd de mappen `esp32` en `link-panel` bij elkaar. De firmware gebruikt
+   de webbestanden in `link-panel/web`.
+2. Open in VS Code via **File → Open Folder** de map **`esp32`** met
+   [platformio.ini](platformio.ini). PlatformIO verzorgt de ESP-IDF-toolchain.
+   Bij de eerste build is internet nodig voor de tools, Ableton Link en Asio.
+   Het script haalt zelf de vaste versie van Link op. Je hoeft geen shellscript
+   te starten of de webbestanden apart naar het bord te uploaden.
+3. Kies onder **PlatformIO → Project Tasks** het profiel voor je bord.
+   Gebruik **esp32s3** (standaard) voor de Waveshare ESP32-S3-ETH of
+   **esp32** voor de klassieke ESP32-WROOM-32 met W5500 uit de tabel hierboven.
+4. Kies **Build**. Controleer vóór het flashen of het bord en de GPIO's kloppen.
+   Gebruik **Upload** op een testbord waarvan de huidige firmware overschreven
+   mag worden. Open **Monitor** op 115200 baud en druk op RESET voor de
+   wifi-gegevens en de toegangscode. Ga verder met stap 3.
+
+Dezelfde stappen kunnen vanuit de PlatformIO-terminal in de map `esp32`.
+Vervang voor de WROOM telkens `esp32s3` door `esp32`.
+
+```sh
+pio run -e esp32s3
+pio run -e esp32s3 -t upload
+pio device monitor -e esp32s3
+```
+
+Voor andere GPIO's gebruik je vóór de build `pio run -e esp32s3 -t menuconfig`
+en **Link Bridge • W5500**. Elk profiel heeft zijn eigen lokale
+`sdkconfig.esp32s3` of `sdkconfig.esp32`. Laat de grote applicatiepartitie
+en het 4 MB-flashprofiel intact. De bestanden onder `.pio/build` zijn voor
+PlatformIO. Gebruik voor handmatig flashen op offset 0 alleen de samengevoegde
+images uit de volgende paragraaf.
+
 ### Met een kant-en-klare build
 
 Open [GitHub Actions](https://github.com/stoefoe20/pioneer-ableton-pi/actions?query=branch%3Afeature%2Fesp32)
