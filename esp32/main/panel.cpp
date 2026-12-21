@@ -137,7 +137,7 @@ static esp_err_t answer(httpd_req_t* r) {
         httpd_resp_set_status(r, "202 Accepted");
         return httpd_resp_sendstr(r, R"({"sent":true})");
     }
-    char link[96] = "null", player[144]{}, bpm[24] = "null", beat[4] = "null";
+    char link[96] = "null", player[144]{}, bpm[24] = "null", beat[5] = "null";
     if (s.online) snprintf(link, sizeof(link), R"({"peers":%u,"bpm":%.2f})", s.link.peers, s.link.bpm);
     if (s.beat) {
         snprintf(bpm, sizeof(bpm), "%.2f", s.deckBpm);

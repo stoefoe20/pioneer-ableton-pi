@@ -2,14 +2,30 @@ name: ESP32 bridge
 on:
   push:
     branches: [feature/esp32]
-    paths: ['esp32/**', 'link-panel/web/**', '.github/workflows/esp32.yml']
+    paths: ['esp32/**', '!esp32/README.md', 'link-panel/web/**', '.github/workflows/esp32.yml']
   pull_request:
-    paths: ['esp32/**', 'link-panel/web/**', '.github/workflows/esp32.yml']
+    paths: ['esp32/**', '!esp32/README.md', 'link-panel/web/**', '.github/workflows/esp32.yml']
 
 permissions:
   contents: read
 
 jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Simulate the bridge and verify its packets with the Pi decoder
+        run: |
+          g++ -std=c++17 -Iesp32/main -O1 -Wall -Wextra -Werror -pedantic -no-pie \
+            -fsanitize=address,undefined -fno-sanitize-recover=all esp32/test/bridge.cpp -o /tmp/test-bridge
+          /tmp/test-bridge
+          jar="$RUNNER_TEMP/obc.jar"
+          curl -fsSL --retry 2 https://github.com/Deep-Symmetry/open-beat-control/releases/download/v0.1.1/open-beat-control-0.1.1.jar -o "$jar"
+          echo "76affbdfdfa3bbb8e6c042186b77716202824a4452b95815f646a02a6c095666  $jar" | sha256sum -c -
+          /tmp/test-bridge packets | java -ea -cp "$jar" esp32/test/Decode.java
   firmware:
     runs-on: ubuntu-latest
     timeout-minutes: 20
