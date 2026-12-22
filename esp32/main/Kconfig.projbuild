@@ -1,4 +1,12 @@
 menu "Link Bridge • W5500"
+    config DJ_SPI_MHZ
+        int "W5500 SPI clock (MHz)"
+        range 1 20
+        default 5 if IDF_TARGET_ESP32
+        default 20
+        help
+            Try 5 MHz to diagnose unreliable communication with a wired module.
+            This setting does not change the Ethernet link speed.
     config DJ_MISO
         int "MISO"
         default 19 if IDF_TARGET_ESP32S3
@@ -16,11 +24,11 @@ menu "Link Bridge • W5500"
         default 5 if IDF_TARGET_ESP32S3
         default 5
     config DJ_RESET
-        int "Reset"
-        default 21 if IDF_TARGET_ESP32S3
-        default 21
+        int "Reset (-1 if not connected)"
+        default 9 if IDF_TARGET_ESP32S3
+        default 26
     config DJ_IRQ
-        int "Interrupt"
-        default 25 if IDF_TARGET_ESP32S3
+        int "Interrupt (-1 for polling)"
+        default 10 if IDF_TARGET_ESP32S3
         default 25
 endmenu
