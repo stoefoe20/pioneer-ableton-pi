@@ -1,0 +1,16 @@
+[Unit]
+Description=Prepare isolated LinkBridge Wi-Fi and DJ ethernet profiles
+After=local-fs.target nftables.service
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/sbin/nft -f /opt/link-panel/network/guard.nft
+ExecStart=/usr/bin/install -d -m 700 /run/NetworkManager/system-connections
+ExecStart=/usr/bin/install -m 600 /etc/link-bridge/ethernet.nmconnection /run/NetworkManager/system-connections/link-bridge-ethernet.nmconnection
+ExecStart=/usr/bin/install -m 600 /etc/link-bridge/wifi.nmconnection /run/NetworkManager/system-connections/link-bridge-ap.nmconnection
+RemainAfterExit=yes
+
+[Install]
+WantedBy=NetworkManager.service

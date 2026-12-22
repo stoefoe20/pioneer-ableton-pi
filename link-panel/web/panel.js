@@ -189,6 +189,10 @@ function render(data) {
   $("login").hidden = true;
   $("lock").hidden = demo;
   lamp("connection", true, demo ? "Simulatie" : "Pi online");
+  const eth = data.ethernet;
+  const messages = {"no-carrier": "Geen kabel", missing: "Geen eth0",
+    waiting: "Wacht op IP", unavailable: "Niet beschikbaar"};
+  lamp("ethernet", eth ? !!eth.ip : null, eth?.ip || messages[eth?.state] || "Onbekend");
   lamp("obc", obc, obc ? "Online" : "Geen antwoord");
   lamp("carabiner", !!link, link ? "Online" : "Geen antwoord");
   $("bpm").textContent = link ? link.bpm.toFixed(2) : "—";
@@ -315,6 +319,7 @@ async function poll(id) {
     state = null;
     lamp("connection", false, "Geen verbinding");
     lamp("obc", null, "Onbekend");
+    lamp("ethernet", null, "Onbekend");
     lamp("carabiner", null, "Onbekend");
     $("notice").textContent = "Verbinding met de Pi verbroken. Opnieuw verbinden…";
     $("notice").hidden = false;
@@ -340,6 +345,7 @@ function resetDemo() {
   demoRequestAt = null;
   masterError("");
   mock = {obc: true, link: {bpm: 128, peers: 2}, master: 4, error: null,
+    ethernet: {state: "link-local", ip: "169.254.22.40"},
     master_lock: {enabled: true, pi: 4, owner: 4, phase: "held", attempts: 0},
     sent: {mode: "bar", latency: 20},
     players: [

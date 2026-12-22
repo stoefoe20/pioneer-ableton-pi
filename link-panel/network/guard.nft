@@ -1,0 +1,22 @@
+# Only manage our own table. Never flush the user's firewall.
+table inet link_bridge
+flush table inet link_bridge
+table inet link_bridge {
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname "wlan0" oifname "eth0" drop
+        iifname "eth0" oifname "wlan0" drop
+    }
+
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname "eth0" tcp dport 8080 drop
+        iifname "wlan0" tcp dport 17000 drop
+        iifname "wlan0" udp dport { 17002, 17011, 20808, 50000-50002 } drop
+    }
+
+    chain output {
+        type filter hook output priority -10; policy accept;
+        oifname "wlan0" udp dport { 20808, 50000-50002 } drop
+    }
+}

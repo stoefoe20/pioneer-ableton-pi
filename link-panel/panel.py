@@ -10,6 +10,7 @@ import socket
 import ssl
 import struct
 import sys
+import time
 
 from aiohttp import web
 from bridge import Bridge
@@ -48,6 +49,34 @@ def interface_ip(interface):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         result = fcntl.ioctl(sock.fileno(), 0x8915, struct.pack("256s", interface.encode()))
     return socket.inet_ntoa(result[20:24])
+
+
+def ethernet_status():
+    try:
+        if Path("/sys/class/net/eth0/carrier").read_text().strip() != "1":
+            return {"state": "no-carrier", "ip": None}
+    except FileNotFoundError:
+        return {"state": "missing", "ip": None}
+    except OSError:
+        return {"state": "unavailable", "ip": None}
+    try:
+        ip = interface_ip("eth0")
+    except OSError:
+        return {"state": "waiting", "ip": None}
+    state = "link-local" if ipaddress.IPv4Address(ip).is_link_local else "addressed"
+    return {"state": state, "ip": ip}
+
+
+def wifi_address(interface, required):
+    # During installation the Pi can still be on its old Wi-Fi network.
+    while True:
+        try:
+            ip = interface_ip(interface)
+            if not required or ip == required:
+                return ip
+        except OSError:
+            pass
+        time.sleep(2)
 
 
 async def watch_address(interface, host):
@@ -92,7 +121,7 @@ def create_app(bridge, key, interface=None, host=None):
             await bridge.stop()
 
     async def status(request):
-        return web.json_response(bridge.snapshot())
+        return web.json_response({**bridge.snapshot(), "ethernet": ethernet_status()})
 
     async def control(request):
         if request.content_type != "application/json":
@@ -139,7 +168,7 @@ def main():
     if args.show_key:
         print(key)
         return
-    host = interface_ip(args.wifi) if args.wifi else args.bind
+    host = wifi_address(args.wifi, os.getenv("LINK_PANEL_REQUIRED_IP")) if args.wifi else args.bind
     address = ipaddress.IPv4Address(host)
     if not address.is_private or address.is_unspecified or address.is_multicast or address.is_reserved:
         parser.error("Kies één lokaal IPv4-adres.")

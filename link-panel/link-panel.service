@@ -1,7 +1,6 @@
 [Unit]
 Description=Wi-Fi panel for the Pioneer Ableton bridge
-After=network-online.target
-Wants=network-online.target
+After=network.target
 StartLimitIntervalSec=0
 
 [Service]

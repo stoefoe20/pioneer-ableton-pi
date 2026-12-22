@@ -1,0 +1,19 @@
+#!/bin/sh
+# NetworkManager dispatcher. Never serve leases on an ordinary Wi-Fi network.
+set -eu
+uuid=873b290e-11f0-40b8-a4a0-9587c755ff61
+if [ "$1" = check ]; then
+    nmcli -t --escape no -f UUID,DEVICE connection show --active | grep -Fxq "$uuid:wlan0"
+    exit $?
+fi
+[ "$1" = wlan0 ] || exit 0
+[ -f /run/NetworkManager/system-connections/link-bridge-ap.nmconnection ] || exit 0
+case "$2" in
+    up)
+        if [ "$CONNECTION_UUID" = "$uuid" ]; then
+            systemctl --no-block start link-bridge-dhcp.service
+        else
+            systemctl --no-block stop link-bridge-dhcp.service
+        fi ;;
+    down) systemctl --no-block stop link-bridge-dhcp.service ;;
+esac

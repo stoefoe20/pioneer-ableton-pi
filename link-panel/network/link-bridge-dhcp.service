@@ -1,0 +1,13 @@
+[Unit]
+Description=DHCP for phones on LinkBridge
+After=NetworkManager.service
+PartOf=NetworkManager.service
+ConditionPathExists=/run/NetworkManager/system-connections/link-bridge-ap.nmconnection
+
+[Service]
+Type=simple
+RuntimeDirectory=link-bridge-dhcp
+ExecCondition=/etc/NetworkManager/dispatcher.d/80-link-bridge check
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/opt/link-panel/network/dnsmasq.conf --pid-file=
+Restart=on-failure
+RestartSec=3

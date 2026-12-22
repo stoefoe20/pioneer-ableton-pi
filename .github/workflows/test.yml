@@ -19,6 +19,7 @@ jobs:
         run: |
           sh -n install.sh
           sh -n link-panel/install.sh
+          sh -n link-panel/network/80-link-bridge
           node --check link-panel/web/panel.js
       - name: Test master handoffs against Open Beat Control 0.1.1
         run: |
@@ -34,3 +35,23 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install aiohttp
           .venv/bin/python -m unittest discover -s tests -v
+
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [bookworm, trixie]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate profiles, firewall and isolated DHCP
+        run: |
+          docker build -t link-test - <<'EOF'
+          FROM debian:${{ matrix.suite }}-slim
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends network-manager dnsmasq-base nftables iproute2 python3 busybox dbus
+          EOF
+          docker run --rm --network none --cap-add=NET_ADMIN \
+            -v "$PWD/link-panel:/src:ro" -w /src link-test sh tests/network-check.sh
