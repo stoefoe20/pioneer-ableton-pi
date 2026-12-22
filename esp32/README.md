@@ -26,7 +26,7 @@ De S3-configuratie volgt de [pintabel van Waveshare](https://docs.waveshare.com/
 Bij een ander bord bepaal je de pinnen aan de hand van het schema en stel je
 ze in via `idf.py menuconfig` onder **Link Bridge • W5500**. Een RJ45-aansluiting
 zegt op zichzelf niets over de controller. Deze versie verwacht een W5500
-op SPI, inclusief interrupt en reset. Een LAN8720 of ander type vereist een
+op SPI. Sluit bij voorkeur ook interrupt en reset aan. Een LAN8720 of ander type vereist een
 andere driver en aansluitingen. Gebruik bij een losse module 3,3 V-logica,
 een gedeelde massa en de voeding volgens de documentatie van de module.
 
@@ -91,6 +91,45 @@ en **Link Bridge • W5500**. Elk profiel heeft zijn eigen lokale
 en het 4 MB-flashprofiel intact. De bestanden onder `.pio/build` zijn voor
 PlatformIO. Gebruik voor handmatig flashen op offset 0 alleen de samengevoegde
 images uit de volgende paragraaf.
+
+### Controleer de W5500 zonder netwerkkabel
+
+Bij een **ESP32-WROOM met losse W5500** kies je expliciet `esp32` in
+PlatformIO. Gebruik de GPIO-nummers uit de tabel. CS heet op sommige modules
+SCS of SS. Controleer de verbindingen met de voeding uit. Houd de draden kort.
+Verbind de massa's en controleer de toegestane voedingsspanning van je module.
+
+Start de monitor op 115200 baud en druk op RESET. Controleer bij de WROOM met
+de standaardbedrading of je deze regels ziet.
+
+```text
+W5500 esp32 SPI=5 MHz MISO=19 MOSI=23 SCLK=18 CS=27 RST=26 INT=25
+W5500 VERSIONR=0x04 (8/8), SPI OK
+W5500 driver started
+```
+
+- De eerste regel toont de effectieve configuratie. De WROOM begint op
+  5 MHz voor losse bedrading. De Waveshare S3 gebruikt 20 MHz.
+- De test leest het [versieregister van de W5500](https://docs.wiznet.io/img/products/w5500/W5500_ds_v110e.pdf)
+  acht keer. Elke waarde hoort `0x04` te zijn. Controleer bij `0xff`,
+  `0x00` of een wisselende waarde de voeding, GND, CS, MISO, MOSI, SCLK en
+  RST. De waarde alleen vertelt niet welke draad het probleem veroorzaakt.
+  Na een mislukte test blijft wifi beschikbaar en stopt de ethernetstart.
+- Bij `driver started` mag de ethernetkabel nog los zijn. Sluit daarna de
+  kabel aan. Verwacht `Ethernet link up` en later het IPv4-adres. Zie je
+  daarna `issue RECV command failed`, noteer de **eerste** fout en de
+  voorgaande W5500-regels. Laat `Password` en `Code` weg bij het delen.
+
+Gebruik `pio run -e esp32 -t menuconfig` onder **Link Bridge • W5500**
+voor afwijkende GPIO's of een lagere SPI-klok. Ontbreekt de INT-draad,
+stel dan **Interrupt** in op `-1`. De driver controleert de chip dan elke
+5 ms. Kies **Reset** `-1` alleen als de module zelf voor een correcte
+reset zorgt. Sla op, upload opnieuw en start de monitor.
+
+```sh
+pio run -e esp32 -t upload
+pio device monitor -e esp32
+```
 
 ### Met een kant-en-klare build
 
