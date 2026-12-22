@@ -37,52 +37,99 @@ samen op een losse unmanaged switch. Verbind die via één kabel met de PC-poort
 van de X1850. Laat de Denons op hun genummerde poorten. Gebruik geen tweede
 verbinding tussen de switches.
 
-## 2. Kies een privénetwerk voor bediening
+## 2. Gebruik de Pi als hotspot
 
-Gebruik een eigen, beveiligd wifi-netwerk voor de telefoon en `wlan0` van de
-Pi. Houd dit gescheiden van de bekabelde apparatuur. Laat `eth0` op de
-werkende DJ-configuratie staan. Wifi en ethernet moeten verschillende
-IP-subnetten gebruiken. Een gedeelde zaal- of gastwifi is ongeschikt.
-Controleer op de Pi met `ip -br -4 addr`. Zonder DHCP op het DJ-netwerk
-kunnen de apparaten zichzelf een adres in 169.254.0.0/16 geven. Controleer
-dan of eth0 ook zo'n adres heeft. De X1850 is geen DHCP-router.
+Gebruik Raspberry Pi OS met NetworkManager 1.42 of nieuwer, een ingebouwde
+wifi-interface `wlan0` en een ethernetpoort `eth0`. Voor de volledige bridge
+geldt de bestaande eis van 32-bits Raspberry Pi OS (armhf). Installeer de
+eerste keer met internet. Daarna heb je tijdens het spelen geen router of
+internet nodig. Houd `192.168.77.0/24` vrij voor de hotspot.
 
-Op Raspberry Pi OS met NetworkManager kun je met `sudo nmtui` een vertrouwde
-wifi selecteren. Wissel van wifi via een console of een bekabelde SSH-sessie.
-Via wifi kun je jezelf buitensluiten. De installer past geen netwerkprofielen aan.
-
-<details>
-<summary>Optioneel zonder router · De Pi als afzonderlijk wifi-toegangspunt</summary>
-
-Gebruik dit alleen met NetworkManager en een correct ingesteld wifi-land.
-Voer het uit buiten een set, met lokale of bekabelde toegang. Kies een subnet
-dat nergens anders op de Pi gebruikt wordt. Download eerst de code en installeer
-`python3-aiohttp` zolang de Pi internet heeft.
+Haal deze branch op in de bestaande projectmap op de Pi. Plan de installatie
+buiten een set. De volledige installer herstart de bridge meteen.
 
 ```sh
-sudo nmcli connection add type wifi ifname wlan0 con-name link-panel-ap \
-  ssid LinkPanel wifi.mode ap wifi-sec.key-mgmt wpa-psk \
-  connection.autoconnect no ipv4.method manual ipv4.addresses 192.168.77.1/24 \
-  ipv4.never-default yes ipv6.method disabled
-sudo nmcli --ask connection up link-panel-ap
+git fetch origin
+git switch feature/link-panel
+git pull --ff-only
+sudo ./install.sh --hotspot
 ```
 
-Kies bij de prompt een lang uniek wifi-wachtwoord. Dit profiel gebruikt geen
-internetdeling en start geen DHCP-server. Verbind de telefoon met **LinkPanel**
-en stel daarvoor handmatig IPv4 in op `192.168.77.2`, masker `255.255.255.0`
-(prefix 24). Laat gateway en DNS leeg als dat kan. Blijf verbonden zonder
-internet. Het paneel wordt bereikbaar op `http://192.168.77.1:8080/`.
-De appcode is een andere code dan het wifi-wachtwoord.
+Draait de nieuwe bridge met masterlock al? Gebruik dan in plaats van de
+laatste regel `sudo ./link-panel/install.sh --hotspot`. Die opdracht laat de
+bridge draaien. Zonder `--hotspot` blijft de normale installatie met een eigen
+vertrouwd wifi-netwerk beschikbaar. Een bestaande hotspot blijft bij gewone
+updates ingesteld.
 
-Test eerst handmatig. Wil je dit bij het opstarten gebruiken, sla dan het
-wachtwoord op in het beveiligde wifi-profiel via `sudo nmtui` en zet daar
-automatisch verbinden aan. Controleer dat de Pi geen andere wifi kiest. Om
-terug te gaan gebruik je `sudo nmcli connection down link-panel-ap` en selecteer
-je het vorige netwerk. Controleer dat er geen routering tussen beide interfaces
-is ingeschakeld.
-</details>
+De installer vraagt alleen om de landcode van de Pi als die nog ontbreekt.
+Het wifi-wachtwoord wordt lokaal aangemaakt en blijft bij een update gelijk.
+**Bewaar beide codes vóór de herstart**, ook als je nu via SSH werkt.
 
-## 3. Werk de bridge en het paneel bij
+```sh
+sudo cat /etc/link-bridge/wifi-password
+sudo cat /var/lib/link-panel/key
+```
+
+1. Herstart de Pi met `sudo reboot`. De actuele SSH-sessie eindigt. De Pi
+   kiest voortaan de hotspot op de ingebouwde wifi. Reken erop dat de Pi
+   niet meer via je oude wifi-adres te bereiken is.
+2. Verbind je telefoon met **LinkBridge** via het eerste wachtwoord. Laat IP
+   op automatisch staan. Kies *verbonden blijven* als je telefoon meldt dat
+   internet ontbreekt.
+3. Open [het paneel](http://192.168.77.1:8080/) in de browser en voer de
+   tweede code in. Bij **Ethernet** zie je het IPv4-adres van de Pi of de
+   melding dat de kabel ontbreekt of de Pi nog op een adres wacht.
+4. Controleer of de DJS en de Link-peers verschijnen. Koppel de telefoon
+   los en test of de synchronisatie doorloopt.
+
+### Wat er op de twee netwerken gebeurt
+
+- De Pi geeft telefoons via DHCP een adres van `192.168.77.20` tot en met
+  `192.168.77.80`, zonder gateway of DNS-server. De aparte dnsmasq-service
+  start op het LinkBridge-profiel van `wlan0`. De Pi biedt op `eth0` geen
+  DHCP-server aan. De installer maakt geen netwerkbrug of internetdeling aan.
+- Op `eth0` vraagt de Pi een DHCP-adres aan. Zonder server kiest hij zelf een
+  adres in `169.254.0.0/16` en blijft hij DHCP proberen. Vanaf NetworkManager
+  1.52 gebruikt hij het lokale adres als terugval. Op oudere versies kan het
+  naast het DHCP-adres blijven bestaan. Het paneel toont één IPv4-adres.
+  Controleer ook de spelers als ze niet verschijnen. Ze moeten onderling
+  bereikbare adressen op het bekabelde netwerk hebben.
+- De profielen worden bij het opstarten in `/run/NetworkManager/system-connections`
+  geplaatst met hoge prioriteit. Bestaande profielen blijven op schijf staan.
+  De nftables-tabel `inet link_bridge` blokkeert doorsturen tussen beide
+  poorten, toegang tot het paneel vanaf ethernet en specifiek DJ- en
+  besturingsverkeer via de hotspot. Controleer bij een eigen firewall dat
+  deze tabel blijft staan en wifi TCP 8080 en DHCP toestaat.
+- Voor een offline installatie met `--hotspot --offline` moeten de pakketten
+  `python3-aiohttp`, `dnsmasq-base`, `nftables` en `iw` al aanwezig zijn.
+  De volledige installer vereist dan ook de geïnstalleerde Java en JAR.
+
+### Aanpassen, controleren en terugzetten
+
+Gebruik op de Pi `sudo ./link-panel/install.sh --set-password` en herstart
+om het wifi-wachtwoord te veranderen. De installer vraagt het tweemaal.
+De toegangscode voor het paneel blijft hetzelfde.
+
+Controleer de Pi lokaal of via SSH. Als SSH al aanstaat, kun je hem op de
+hotspot bereiken via `192.168.77.1`.
+
+```sh
+nmcli device status
+ip -br -4 addr
+sudo journalctl -b -u link-bridge-network -u link-bridge-dhcp -u link-panel -n 60
+```
+
+Terug naar je eigen netwerkprofielen kan met de volgende twee opdrachten.
+De tijdelijke profielen en firewallregels verdwijnen bij de herstart.
+Heeft je oude wifi geen geldig profiel meer, gebruik dan een lokaal scherm
+met toetsenbord of een bekabelde verbinding. De codes blijven op de Pi staan.
+
+```sh
+sudo ./link-panel/install.sh --restore-network
+sudo reboot
+```
+
+## 3. Werk de bridge en het paneel los bij
 
 Voor de mastervergrendeling moet de **bridge** bijgewerkt zijn. Het paneel
 is optioneel. Plan de update buiten een set, want de bridge herstart en de
@@ -110,7 +157,8 @@ java -cp /opt/beat-link-pi/open-beat-control.jar clojure.main test/bridge_start_
 ```
 
 De vergrendeling werkt nu ook zonder wifi. Voor de bediening op je telefoon
-gebruik je bij een bestaand paneel de volgende opdrachten. Bij een eerste
+gebruik je bij een bestaand paneel de volgende opdrachten. Voor installatie
+op je eigen privénetwerk moet `wlan0` al met die wifi verbonden zijn. Bij een eerste
 installatie zonder `python3-aiohttp` gebruik je met internet
 `sudo ./link-panel/install.sh` zonder de optie `--offline`.
 
@@ -131,7 +179,9 @@ Gebruik uitsluitend een afgeschermd netwerk. Voor HTTPS zijn er de opties
 `--cert` en `--private-key` voor een vertrouwd certificaat. Zet geen poorten
 open naar buiten. De bestaande OSC-poort van OBC (UDP 17002) heeft geen
 toegangscode. Sta in je firewall voor deze poort alleen loopback toe als
-er geen andere OSC-clients zijn. Het paneel past de firewall niet aan.
+er geen andere OSC-clients zijn.
+Alleen de hotspotoptie voegt eigen firewallregels toe. De OSC-poort blijft
+op het vertrouwde bekabelde netwerk bereikbaar.
 
 | Handeling | Opdracht |
 |---|---|

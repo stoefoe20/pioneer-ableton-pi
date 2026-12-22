@@ -15,9 +15,26 @@ can use player 1, leaving 2 and 3 free for later.
 
 For master recovery, update the bridge from this branch first. The optional
 [Dutch phone panel](link-panel/README.md) shows the current master and lets
-you control recovery. Connect the Pi and phone to a dedicated private Wi-Fi
-network first. Installing just the panel leaves the bridge untouched and
-keeps the master controls disabled on older versions.
+you control recovery. For a standalone DJ setup with no router, install the
+bridge and panel with `sudo ./install.sh --hotspot`. If you already have this
+branch's bridge, use `sudo ./link-panel/install.sh --hotspot` to leave it running.
+Read both codes before rebooting. The Pi will switch away from its old Wi-Fi.
+
+```sh
+sudo cat /etc/link-bridge/wifi-password
+sudo cat /var/lib/link-panel/key
+sudo reboot
+```
+
+Connect to **LinkBridge** with the first password, then open
+[the panel](http://192.168.77.1:8080/) and enter the second code. The optional
+hotspot requires NetworkManager 1.42+ on Raspberry Pi OS. Only Wi-Fi clients
+receive DHCP leases from the Pi. Ethernet uses DHCP with automatic link-local
+addressing for offline DJ equipment. See the [setup and rollback guide](link-panel/README.md).
+
+To use an existing trusted Wi-Fi network instead, connect the Pi and phone
+to that network and install only the panel. Master controls stay disabled
+on older bridges.
 
 ```sh
 sudo ./link-panel/install.sh
