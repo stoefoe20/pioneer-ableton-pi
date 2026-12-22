@@ -1,3 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
+if(BRIDGE_PCB)
+    set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.pcb.defaults")
+endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(link_bridge)

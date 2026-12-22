@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [esp32s3, esp32]
+        target: [esp32s3, esp32, esp32-pcb]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -34,7 +34,18 @@ jobs:
           target="${{ matrix.target }}"
           test -s ".pio/build/$target/firmware.bin"
           test -s ".pio/build/$target/assets.inc"
-          grep -Fx "CONFIG_IDF_TARGET=\"$target\"" "sdkconfig.$target"
+          chip="${target%-pcb}"
+          grep -Fx "CONFIG_IDF_TARGET=\"$chip\"" "sdkconfig.$target"
+          case "$target" in
+            esp32-pcb) expected="19 23 18 5 -1 -1 5" ;;
+            esp32)     expected="19 23 18 27 26 25 5" ;;
+            esp32s3)   expected="12 11 13 14 9 10 20" ;;
+          esac
+          set -- $expected
+          for field in MISO MOSI SCLK CS RESET IRQ SPI_MHZ; do
+            grep -Fx "CONFIG_DJ_$field=$1" "sdkconfig.$target"
+            shift
+          done
           grep -Fx "CONFIG_LWIP_AUTOIP=y" "sdkconfig.$target"
           grep -Fx "CONFIG_ETH_SPI_ETHERNET_W5500=y" "sdkconfig.$target"
           grep -Fx "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y" "sdkconfig.$target"

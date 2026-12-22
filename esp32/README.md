@@ -13,14 +13,21 @@ ethernetverbinding opnieuw of herstart de ESP.
 
 ## 1. Kies het juiste bord
 
-| W5500-signaal | Waveshare ESP32-S3-ETH | ESP32-WROOM-32 met losse W5500 |
-|---|---:|---:|
-| MISO | GPIO12 | GPIO19 |
-| MOSI | GPIO11 | GPIO23 |
-| SCLK | GPIO13 | GPIO18 |
-| CS | GPIO14 | GPIO27 |
-| RST | GPIO9 | GPIO26 |
-| INT | GPIO10 | GPIO25 |
+| W5500-signaal | Waveshare ESP32-S3-ETH | ESP32-WROOM met losse W5500 | ESP32-WROOM op eigen print |
+|---|---:|---:|---:|
+| PlatformIO | `esp32s3` | `esp32` | **`esp32-pcb`** |
+| MISO | GPIO12 | GPIO19 | GPIO19 |
+| MOSI | GPIO11 | GPIO23 | GPIO23 |
+| SCLK | GPIO13 | GPIO18 | GPIO18 |
+| CS | GPIO14 | GPIO27 | **GPIO5** |
+| RST | GPIO9 | GPIO26 | Geen GPIO |
+| INT | GPIO10 | GPIO25 | Polling om de 5 ms |
+
+Op de eigen print leest de ESP32 de W5500 periodiek uit. De W5500 moet na
+inschakelen zelf uit reset komen. De driver voert een software-reset uit via
+SPI zodra de chip reageert. De ESP32 stuurt hierbij GPIO25 en GPIO26 niet aan.
+De W5500 heeft een interne pull-up op RSTn. Controleer bij problemen met
+koud opstarten het resetcircuit en de voeding van de print.
 
 De S3-configuratie volgt de [pintabel van Waveshare](https://docs.waveshare.com/ESP32-S3-ETH/Development-Environment-Setup-Arduino#10_eth_dhcp).
 Bij een ander bord bepaal je de pinnen aan de hand van het schema en stel je
@@ -30,7 +37,7 @@ op SPI. Sluit bij voorkeur ook interrupt en reset aan. Een LAN8720 of ander type
 andere driver en aansluitingen. Gebruik bij een losse module 3,3 V-logica,
 een gedeelde massa en de voeding volgens de documentatie van de module.
 
-De twee profielen zijn voor dualcore chips met minimaal 4 MB flash. Er is
+De drie profielen zijn voor dualcore chips met minimaal 4 MB flash. Er is
 geen PSRAM vereist in de build. Controleer het vrije geheugen, de timing
 en de netwerkstabiliteit op het juiste bord, ook als het paneel openstaat.
 
@@ -69,15 +76,16 @@ met ESP-IDF 5.5.3.
    Het script haalt zelf de vaste versie van Link op. Je hoeft geen shellscript
    te starten of de webbestanden apart naar het bord te uploaden.
 3. Kies onder **PlatformIO → Project Tasks** het profiel voor je bord.
-   Gebruik **esp32s3** (standaard) voor de Waveshare ESP32-S3-ETH of
-   **esp32** voor de klassieke ESP32-WROOM-32 met W5500 uit de tabel hierboven.
+   Gebruik **esp32s3** (standaard) voor de Waveshare ESP32-S3-ETH,
+   **esp32** voor de WROOM met CS op GPIO27 of **esp32-pcb** voor de
+   eigen print met CS op GPIO5 zonder RST- en INT-verbinding.
 4. Kies **Build**. Controleer vóór het flashen of het bord en de GPIO's kloppen.
    Gebruik **Upload** op een testbord waarvan de huidige firmware overschreven
    mag worden. Open **Monitor** op 115200 baud en druk op RESET voor de
    wifi-gegevens en de toegangscode. Ga verder met stap 3.
 
 Dezelfde stappen kunnen vanuit de PlatformIO-terminal in de map `esp32`.
-Vervang voor de WROOM telkens `esp32s3` door `esp32`.
+Vervang voor de WROOM telkens `esp32s3` door `esp32` of `esp32-pcb`.
 
 ```sh
 pio run -e esp32s3
@@ -87,51 +95,55 @@ pio device monitor -e esp32s3
 
 Voor andere GPIO's gebruik je vóór de build `pio run -e esp32s3 -t menuconfig`
 en **Link Bridge • W5500**. Elk profiel heeft zijn eigen lokale
-`sdkconfig.esp32s3` of `sdkconfig.esp32`. Laat de grote applicatiepartitie
+`sdkconfig.esp32s3`, `sdkconfig.esp32` of `sdkconfig.esp32-pcb`. Laat de grote applicatiepartitie
 en het 4 MB-flashprofiel intact. De bestanden onder `.pio/build` zijn voor
 PlatformIO. Gebruik voor handmatig flashen op offset 0 alleen de samengevoegde
 images uit de volgende paragraaf.
 
 ### Controleer de W5500 zonder netwerkkabel
 
-Bij een **ESP32-WROOM met losse W5500** kies je expliciet `esp32` in
-PlatformIO. Gebruik de GPIO-nummers uit de tabel. CS heet op sommige modules
+Gebruik de GPIO-nummers uit de tabel. CS heet op sommige modules
 SCS of SS. Controleer de verbindingen met de voeding uit. Houd de draden kort.
 Verbind de massa's en controleer de toegestane voedingsspanning van je module.
 
-Start de monitor op 115200 baud en druk op RESET. Controleer bij de WROOM met
-de standaardbedrading of je deze regels ziet.
+Voor de **eigen print** voer je in de map `esp32` de volgende opdrachten uit.
+
+```sh
+pio run -e esp32-pcb -t upload
+pio device monitor -e esp32-pcb
+```
+
+Druk op RESET van de ESP32 en controleer of je deze regels ziet.
 
 ```text
-W5500 esp32 SPI=5 MHz MISO=19 MOSI=23 SCLK=18 CS=27 RST=26 INT=25
+W5500 esp32 SPI=5 MHz MISO=19 MOSI=23 SCLK=18 CS=5 RST=-1 INT=-1
 W5500 VERSIONR=0x04 (8/8), SPI OK
+W5500 polling every 5 ms (no INT)
 W5500 driver started
 ```
 
 - De eerste regel toont de effectieve configuratie. De WROOM begint op
-  5 MHz voor losse bedrading. De Waveshare S3 gebruikt 20 MHz.
+  5 MHz. De Waveshare S3 gebruikt 20 MHz.
 - De test leest het [versieregister van de W5500](https://docs.wiznet.io/img/products/w5500/W5500_ds_v110e.pdf)
   acht keer. Elke waarde hoort `0x04` te zijn. Controleer bij `0xff`,
   `0x00` of een wisselende waarde de voeding, GND, CS, MISO, MOSI, SCLK en
-  RST. De waarde alleen vertelt niet welke draad het probleem veroorzaakt.
+  RST. De waarde alleen bepaalt de oorzaak niet.
   Na een mislukte test blijft wifi beschikbaar en stopt de ethernetstart.
 - Bij `driver started` mag de ethernetkabel nog los zijn. Sluit daarna de
   kabel aan. Verwacht `Ethernet link up` en later het IPv4-adres. Zie je
   daarna `issue RECV command failed`, noteer de **eerste** fout en de
   voorgaande W5500-regels. Laat `Password` en `Code` weg bij het delen.
 
-Gebruik `pio run -e esp32 -t menuconfig` onder **Link Bridge • W5500**
+Gebruik `pio run -e esp32-pcb -t menuconfig` onder **Link Bridge • W5500**
 voor afwijkende GPIO's of een lagere SPI-klok. Ontbreekt de INT-draad,
 stel dan **Interrupt** in op `-1`. De driver controleert de chip dan elke
 5 ms. Kies **Reset** `-1` alleen als de module zelf voor een correcte
 reset zorgt. Sla op, upload opnieuw en start de monitor.
 
-```sh
-pio run -e esp32 -t upload
-pio device monitor -e esp32
-```
-
 ### Met een kant-en-klare build
+
+De standaard ESP-IDF-artifacts gebruiken CS op GPIO27 of GPIO14. Gebruik
+voor de print met CS op GPIO5 de PlatformIO-instructies hierboven.
 
 Open [GitHub Actions](https://github.com/stoefoe20/pioneer-ableton-pi/actions?query=branch%3Afeature%2Fesp32)
 en kies een geslaagde firmwarebuild. Log in op GitHub om de artifacts te
