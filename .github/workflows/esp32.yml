@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Check the embedded panel in Chrome with simulated Link and DJS data
+        run: python3 esp32/test/panel.py
       - name: Simulate the bridge and verify its packets with the Pi decoder
         run: |
           g++ -std=c++17 -Iesp32/main -O1 -Wall -Wextra -Werror -pedantic -no-pie \

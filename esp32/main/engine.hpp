@@ -116,6 +116,7 @@ struct Bridge {
     Time syncAt = 0, lastSent = -5000000;
     int syncRequests = 0;
     unsigned statusRx = 0, statusTx = 0, beatRx = 0, lengthDiff = 0;
+    unsigned sent = 0, errors = 0, updatesRx = 0;
     double beatTempo = 0, statusTempo = 0;
 
     static double tempo(const uint8_t* d, int bpmOffset, int pitchOffset) {
@@ -124,7 +125,6 @@ struct Bridge {
         const double value = bpm * (pitch / 1048576.0) / 100.0;
         return bpm != 0xffff && value >= 20 && value <= 300 ? value : 0;
     }
-    unsigned sent = 0, errors = 0;
 
     void stop() {
         ready = false;
@@ -178,10 +178,12 @@ struct Bridge {
             stop();
             return;
         }
-        if (src != deck || d[33] != target || conflict) return;
+        if (src != deck || conflict) return;
+        if (port == updates) ++updatesRx; // Any DJ LINK type, before status filtering.
+        if (d[33] != target) return;
         // Some players count the header too. Never read beyond the UDP datagram.
         const size_t declared = read16(d+34);
-        if (declared > n) return;
+        if (declared > n-36 && declared != n) return;
         if (port == updates && type == 0x0a && n >= 0xa7) {
             if (declared != n-36) ++lengthDiff;
             ++statusRx;

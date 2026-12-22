@@ -185,6 +185,8 @@ static void linkOnlyClock() {
     auto state = status(90,2,2,1,1,false,false);
     state.data[33]=target;
     state.data[0x89]=0xd4;
+    b.receive(out,13000000,device,updates,state.data,state.size-1);
+    assert(b.updatesRx==1 && !b.statusRx);
     state.put16(34,state.size); // full length rather than payload length
     b.receive(out,13000000,device,updates,state.data,0xa6);
     b.receive(out,13000000,device+1,updates,state.data,state.size);

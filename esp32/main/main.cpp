@@ -188,11 +188,12 @@ static void run(void*) {
         }
         if (now >= logAt) {
             ESP_LOGI("bridge", "peers=%u bpm=%.2f linkTx=%u linkRx=%u offSubnet=%u linkErrors=%u "
-                     "djs=%d statusRx=%u statusTx=%u lenDiff=%u beatRx=%u sync=%d "
+                     "djs=%d udp50002=%u statusRx=%u statusTx=%u lenDiff=%u beatRx=%u sync=%d "
                      "master=%d beats=%u errors=%u minHeap=%u stack=%u",
                      c.peers, c.peers ? c.bpm : 0.0, bridge_link::tx.load(), bridge_link::rx.load(),
                      bridge_link::ignored.load(), bridge_link::sendErrors.load(),
-                     int(bridge.deck != 0), bridge.statusRx, bridge.statusTx, bridge.lengthDiff,
+                     int(bridge.deck != 0), bridge.updatesRx, bridge.statusRx, bridge.statusTx,
+                     bridge.lengthDiff,
                      bridge.beatRx, bridge.fresh(now) ? int(bridge.sync) : -1,
                      (int)bridge.role.own, bridge.sent, bridge.errors,
                      (unsigned)esp_get_minimum_free_heap_size(), (unsigned)uxTaskGetStackHighWaterMark(nullptr));
