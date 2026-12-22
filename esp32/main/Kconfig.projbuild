@@ -9,19 +9,19 @@ menu "Link Bridge • W5500"
             This setting does not change the Ethernet link speed.
     config DJ_MISO
         int "MISO"
-        default 19 if IDF_TARGET_ESP32S3
+        default 12 if IDF_TARGET_ESP32S3
         default 19
     config DJ_MOSI
         int "MOSI"
-        default 23 if IDF_TARGET_ESP32S3
+        default 11 if IDF_TARGET_ESP32S3
         default 23
     config DJ_SCLK
         int "Clock"
-        default 18 if IDF_TARGET_ESP32S3
+        default 13 if IDF_TARGET_ESP32S3
         default 18
     config DJ_CS
         int "Chip select"
-        default 5 if IDF_TARGET_ESP32S3
+        default 14 if IDF_TARGET_ESP32S3
         default 5
     config DJ_RESET
         int "Reset (-1 if not connected)"

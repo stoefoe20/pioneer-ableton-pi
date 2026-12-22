@@ -73,54 +73,52 @@ struct Transport final : dj::Output {
     }
 };
 
-static void apply(dj::Bridge& b, Transport& io, dj::Time now) {
+static void apply(dj::Bridge& b, dj::Time now) {
     Command cmd{};
     while (nextCommand(cmd)) {
         switch (cmd.type) {
         case Command::Settings:
-            if (cmd.value >= 0) b.opts.bar = cmd.value;
-            if (cmd.latency >= 0) b.opts.latency = cmd.latency;
-            break;
-        case Command::Lock:
-            if (b.opts.lock != bool(cmd.value)) {
-                b.opts.lock = cmd.value;
-                b.role.resetRetry();
-            }
+            b.opts.latency = cmd.latency;
             break;
         case Command::Sync:
-            if (b.ready && b.fresh(now))
-                b.emit(io, b.deck, dj::beats, dj::control(0x2a, cmd.value ? 0x10 : 0x20));
+            if (b.ready && b.role.own && !(b.fresh(now) && b.sync)) {
+                b.syncRequests = 0;
+                b.syncAt = now;
+            }
             break;
         case Command::Request:
-            if (b.ready && b.fresh(now) && !b.role.own && (b.role.failed || !b.opts.lock))
+            if (b.ready && b.role.failed)
                 b.role.request(now);
             break;
         }
     }
 }
 
-static void publish(const dj::Bridge& b, dj::Time now, dj::Clock c, bool connected) {
+static void publish(const dj::Bridge& b, dj::Time now, dj::Clock c, int linkBeat, bool connected) {
     Snapshot s;
     s.link = c;
     s.opts = b.opts;
     s.ip = b.local;
     s.online = b.local != 0;
     s.participant = b.deck != 0;
-    s.fresh = b.ready && b.fresh(now);
+    s.fresh = !b.conflict && b.fresh(now);
+    s.linkBeat = linkBeat;
+    s.transmitting = b.transmitting(now, c);
+    s.statusRx = b.statusRx;
+    s.beatRx = b.beatRx;
     s.sync = b.sync;
     s.sent = b.sent;
     s.errors = b.errors;
     s.linkRx = bridge_link::rx.load();
     s.linkTx = bridge_link::tx.load();
-    if (s.fresh) {
-        s.owner = b.role.own ? dj::player : b.role.remote ? dj::target : 0;
-        s.phase = b.role.phase(b.opts.lock);
+    if (b.ready) {
+        s.owner = b.role.own ? dj::player : b.role.remote && s.fresh ? dj::target : 0;
+        s.phase = b.role.phase();
         s.attempts = b.role.tries;
     }
-    if (now-b.lastBeat < 1800000) {
-        s.beat = b.deckBeat;
-        s.deckBpm = b.deckTempo;
-    }
+    if (!b.conflict && now-b.lastBeat < 1800000 && b.beatTempo)
+        s.deckBpm = b.beatTempo;
+    else if (s.fresh) s.deckBpm = b.statusTempo;
     if (!net.eth) s.notice = "W5500 niet gevonden. Controleer het bord en de bedrading.";
     else if (!connected) s.notice = "Wachten op de ethernetkabel en een IPv4-adres.";
     else if (!s.online) s.notice = "Kan de DJ-poorten niet openen. Controleer de seriële monitor.";
@@ -136,7 +134,6 @@ static void publish(const dj::Bridge& b, dj::Time now, dj::Clock c, bool connect
     else if (!c.valid()) s.notice = "Link-tempo buiten bereik. Kies 20 tot 300 BPM.";
     else if (!s.participant) s.notice = "Wachten op de DJS-1000 als speler 1.";
     else if (b.stage < 13) s.notice = "De ESP32 meldt zich aan als speler 4…";
-    else if (!s.fresh) s.notice = "Geen actuele spelerstatus. Beatuitvoer gepauzeerd.";
     else if (s.errors) s.notice = "Een of meer UDP-pakketten konden niet worden verzonden.";
     report(s);
 }
@@ -168,25 +165,35 @@ static void run(void*) {
             }
         }
         dj::Clock c{};
+        int linkBeat = 0;
         if (bridge.local) {
             io.poll(bridge, now);
-            apply(bridge, io, now);
+            apply(bridge, now);
             auto state = link.captureAudioSessionState();
             auto t = link.clock().micros();
             now = t.count();
             c = {(unsigned)link.numPeers(), state.tempo(),
                  state.beatAtTime(t + std::chrono::milliseconds(bridge.opts.latency), 4.)};
             bridge.tick(io, now, c);
+            // Show the session itself, without the output lead time.
+            if (now >= reportAt && c.valid()) {
+                const double position = state.beatAtTime(t, 4.);
+                if (std::isfinite(position) && std::abs(position) < 1e12)
+                    linkBeat = dj::barBeat(int64_t(std::floor(position)));
+            }
         }
         if (now >= reportAt) {
-            publish(bridge, now, c, connected);
+            publish(bridge, now, c, linkBeat, connected);
             reportAt = now + 80000;
         }
         if (now >= logAt) {
             ESP_LOGI("bridge", "peers=%u bpm=%.2f linkTx=%u linkRx=%u offSubnet=%u linkErrors=%u "
+                     "djs=%d statusRx=%u statusTx=%u lenDiff=%u beatRx=%u sync=%d "
                      "master=%d beats=%u errors=%u minHeap=%u stack=%u",
                      c.peers, c.peers ? c.bpm : 0.0, bridge_link::tx.load(), bridge_link::rx.load(),
                      bridge_link::ignored.load(), bridge_link::sendErrors.load(),
+                     int(bridge.deck != 0), bridge.statusRx, bridge.statusTx, bridge.lengthDiff,
+                     bridge.beatRx, bridge.fresh(now) ? int(bridge.sync) : -1,
                      (int)bridge.role.own, bridge.sent, bridge.errors,
                      (unsigned)esp_get_minimum_free_heap_size(), (unsigned)uxTaskGetStackHighWaterMark(nullptr));
             logAt = now + 5000000;

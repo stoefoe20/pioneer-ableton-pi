@@ -78,10 +78,12 @@ inline Packet announce(unsigned step, const uint8_t* mac, uint32_t ip) {
         break;
     default:
         d[36] = player;
+        d[37] = 1;
         memcpy(d+38, mac, 6);
         memcpy(d+44, &ip, 4);
         d[48] = 2;
         d[52] = 1;
+        d[53] = 0x64;
     }
     return p;
 }

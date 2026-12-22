@@ -7,7 +7,9 @@ struct Snapshot {
     dj::Clock link{};
     dj::Options opts{};
     bool online = false, participant = false, fresh = false, sync = false;
-    int owner = 0, attempts = 0, beat = 0;
+    bool transmitting = false;
+    int owner = 0, attempts = 0, linkBeat = 0;
+    unsigned statusRx = 0, beatRx = 0;
     double deckBpm = 0;
     uint32_t ip = 0;
     unsigned sent = 0, errors = 0;
@@ -17,9 +19,8 @@ struct Snapshot {
 };
 
 struct Command {
-    enum Type { Settings, Lock, Request, Sync } type;
+    enum Type { Settings, Request, Sync } type;
     int latency = -1;
-    int value = -1;
 };
 void startPanel(const Network& net);
 void report(const Snapshot& snapshot);

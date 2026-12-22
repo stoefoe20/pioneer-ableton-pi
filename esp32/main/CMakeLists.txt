@@ -14,7 +14,7 @@ set(web "${CMAKE_CURRENT_LIST_DIR}/../../link-panel/web")
 set(packer "${CMAKE_CURRENT_LIST_DIR}/../panel.py")
 add_custom_command(OUTPUT "${assets}"
     COMMAND "${PYTHON}" "${packer}" "${assets}"
-    DEPENDS "${packer}" "${web}/panel.css" "${web}/panel.js" "${web}/index.html"
+    DEPENDS "${packer}" "${web}/panel.css" "${CMAKE_CURRENT_LIST_DIR}/../panel.js" "${web}/index.html"
     VERBATIM)
 set_source_files_properties(panel.cpp PROPERTIES OBJECT_DEPENDS "${assets}")
 target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

@@ -58,29 +58,16 @@ static bool parse(const cJSON* root, Command& cmd) {
         if (++fields > 2) return false;
     }
     const auto get = [root](const char* name){ return cJSON_GetObjectItemCaseSensitive(root, name); };
-    if (auto* mode = get("mode"), *latency = get("latency"); mode || latency) {
-        if (fields != int(mode != nullptr) + int(latency != nullptr)) return false;
+    if (auto* latency = get("latency"); fields == 1 && latency) {
+        if (!cJSON_IsNumber(latency) || latency->valuedouble != latency->valueint ||
+            latency->valueint < 0 || latency->valueint > 500) return false;
         cmd.type = Command::Settings;
-        if (mode) {
-            if (!cJSON_IsString(mode)) return false;
-            if (!strcmp(mode->valuestring, "bar")) cmd.value = 1;
-            else if (!strcmp(mode->valuestring, "beat")) cmd.value = 0;
-            else return false;
-        }
-        if (latency) {
-            if (!cJSON_IsNumber(latency) || latency->valuedouble != latency->valueint ||
-                latency->valueint < 0 || latency->valueint > 500) return false;
-            cmd.latency = latency->valueint;
-        }
-    } else if (fields == 1 && cJSON_IsBool(get("master_lock"))) {
-        cmd.type = Command::Lock;
-        cmd.value = cJSON_IsTrue(get("master_lock"));
+        cmd.latency = latency->valueint;
     } else if (fields == 1 && cJSON_IsTrue(get("reclaim"))) {
         cmd.type = Command::Request;
-    } else if (fields == 2 && cJSON_IsBool(get("sync")) && cJSON_IsNumber(get("player")) &&
+    } else if (fields == 2 && cJSON_IsTrue(get("sync")) && cJSON_IsNumber(get("player")) &&
                get("player")->valuedouble == dj::target) {
         cmd.type = Command::Sync;
-        cmd.value = cJSON_IsTrue(get("sync"));
     } else return false;
     return true;
 }
@@ -97,8 +84,8 @@ static esp_err_t answer(httpd_req_t* r) {
             return httpd_resp_send(r, (const char*)data, sizeof(data));
         };
         if (r->user_ctx == html) return send(html, "text/html; charset=utf-8");
-        if (r->user_ctx == style) return send(style, "text/css");
-        return send(script, "text/javascript");
+        if (r->user_ctx == style) return send(style, "text/css; charset=utf-8");
+        return send(script, "text/javascript; charset=utf-8");
     }
     httpd_resp_set_type(r, "application/json");
     auto error = [r](const char* code, const char* msg) {
@@ -130,34 +117,33 @@ static esp_err_t answer(httpd_req_t* r) {
             cJSON_ParseWithOpts(body, nullptr, true), cJSON_Delete);
         Command cmd{};
         if (!parse(json.get(), cmd)) return error("400 Bad Request", "Ongeldige instelling.");
-        if (!s.online || (cmd.type == Command::Sync && !s.fresh) ||
-            (cmd.type == Command::Request && strcmp(s.phase, "free") && strcmp(s.phase, "failed")))
+        if (!s.online || (cmd.type == Command::Sync && s.owner != dj::player) ||
+            (cmd.type == Command::Request && strcmp(s.phase, "failed")))
             return error("409 Conflict", "Controleer de actuele status.");
         if (!xQueueSend(commands, &cmd, 0)) return error("503 Busy", "Probeer opnieuw.");
         httpd_resp_set_status(r, "202 Accepted");
         return httpd_resp_sendstr(r, R"({"sent":true})");
     }
-    char link[96] = "null", player[144]{}, bpm[24] = "null", beat[5] = "null";
-    if (s.online) snprintf(link, sizeof(link), R"({"peers":%u,"bpm":%.2f})", s.link.peers, s.link.bpm);
-    if (s.beat) {
-        snprintf(bpm, sizeof(bpm), "%.2f", s.deckBpm);
-        beat[0] = char('0' + s.beat);
-        beat[1] = 0;
-    }
+    char link[96] = "null", player[144]{}, bpm[24] = "null";
+    if (s.online) snprintf(link, sizeof(link), R"({"peers":%u,"bpm":%.2f,"beat":%d})",
+                           s.link.peers, s.link.valid() ? s.link.bpm : 0.0, s.linkBeat);
+    if (s.deckBpm > 0) snprintf(bpm, sizeof(bpm), "%.2f", s.deckBpm);
     if (s.participant) snprintf(player, sizeof(player),
-        R"({"id":1,"name":"DJS-1000","sync":%s,"beat":%s,"bpm":%s})",
-        !s.fresh ? "null" : s.sync ? "true" : "false", beat, bpm);
+        R"({"id":1,"name":"DJS-1000","sync":%s,"bpm":%s})",
+        !s.fresh ? "null" : s.sync ? "true" : "false", bpm);
     const char* owner = s.owner == dj::player ? "4" : s.owner == dj::target ? "1" : "null";
     char ip[16]{}, buf[1000];
     if (s.ip) inet_ntop(AF_INET, &s.ip, ip, sizeof(ip));
     int n = snprintf(buf, sizeof(buf),
         R"({"obc":%s,"link":%s,"players":[%s],"master":%s,"error":"%s",)"
-        R"("master_lock":{"pi":4,"owner":%s,"enabled":%s,"phase":"%s","attempts":%d},)"
-        R"("sent":{"mode":"%s","latency":%d},"ip":"%s","linkRx":%u,"linkTx":%u,)"
+        R"("master_lock":{"pi":4,"owner":%s,"enabled":true,"phase":"%s","attempts":%d},)"
+        R"("sent":{"mode":"bar","latency":%d},"ip":"%s","linkRx":%u,"linkTx":%u,)"
+        R"("statusRx":%u,"beatRx":%u,"transmitting":%s,)"
         R"("tx":%u,"errors":%u,"heap":%u})",
         s.online ? "true" : "false", link, player, owner, s.notice, owner,
-        s.opts.lock ? "true" : "false", s.phase, s.attempts, s.opts.bar ? "bar" : "beat",
-        s.opts.latency, ip, s.linkRx, s.linkTx, s.sent, s.errors, (unsigned)esp_get_free_heap_size());
+        s.phase, s.attempts,
+        s.opts.latency, ip, s.linkRx, s.linkTx, s.statusRx, s.beatRx,
+        s.transmitting ? "true" : "false", s.sent, s.errors, (unsigned)esp_get_free_heap_size());
     if (n < 0 || n >= (int)sizeof(buf)) return ESP_FAIL;
     return httpd_resp_send(r, buf, n);
 }
