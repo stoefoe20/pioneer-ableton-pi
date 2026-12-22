@@ -226,6 +226,39 @@ al in. Start dan in de uitgepakte map `esp32` met `idf.py build size`.
    Bij een onduidelijk probleem met de mixer kun je alle vier de apparaten
    tijdelijk op een losse unmanaged switch testen.
 
+### Alleen met twee Denons testen
+
+Zet Ableton Link op beide SC6000M's aan en controleer of ze elkaar zien.
+Laat de Pi losgekoppeld. De ESP kan al meedoen aan Link zonder laptop of
+DJS-1000. Gebruik de hotspot uitsluitend voor de bediening. Bij een gedeelde
+sessie verwacht je **2 peers** op de ESP en het gezamenlijke tempo. Verander
+het tempo op een speler en controleer of het paneel volgt. De Denons tellen
+als Link-deelnemers. De lijst met PRO DJ LINK-spelers is voor de DJS-1000.
+Zonder DJS blijven de Pioneer-masterstatus en de verzonden beats op nul.
+
+De seriële monitor meldt na de ethernetstart het IP-adres en masker.
+Bijvoorbeeld `169.254.8.202` met `255.255.0.0` kan een speler op
+`169.254.40.10` bereiken. De firmware gebruikt het werkelijke masker, ook
+bij DHCP. De oude build van Link 3.1.5 veronderstelde altijd een /24 en
+negeerde daardoor berichten van apparaten met een ander derde getal.
+
+**Link-berichten** toont ontvangen en verzonden ontdekkingsberichten sinds
+het activeren van het ethernetadres. De seriële monitor toont elke vijf
+seconden dezelfde tellers plus twee fouttellers. Kijk of de waarden oplopen.
+
+| Monitor | Betekenis en controle |
+|---|---|
+| `linkTx=0` | Nog geen Link-bericht verzonden. Controleer het ethernetadres en `linkErrors`. |
+| `linkTx` loopt op, `linkRx=0` | Geen bruikbaar antwoord. Controleer of Link op de spelers actief is en de switch multicast naar 224.76.78.75 op UDP 20808 doorlaat. |
+| `offSubnet` loopt op | Er komen berichten uit een ander subnet. Vergelijk de adressen en maskers van ESP en spelers. |
+| `linkRx` loopt op, `peers=0` | De ESP hoort Link-verkeer, maar heeft nog geen gedeelde sessie. Controleer of de apparaten elkaar ook rechtstreeks kunnen bereiken. |
+| `linkErrors` loopt op | Het verzenden van Link-berichten mislukt. De afzonderlijke teller `errors` geldt voor PRO DJ LINK. |
+
+Bij nul peers toont de browser geen tempo. De interne startwaarde van
+120 BPM zegt niets over het tempo op de spelers. Deel voor diagnose de
+ethernetregel en drie opeenvolgende regels met `peers=`. Laat de regels
+met het wifi-wachtwoord en de paneelcode weg.
+
 ## 4. Controleer de muziek
 
 - Speel een loop op 120 BPM met een duidelijk accent op de eerste tel.
@@ -271,12 +304,18 @@ geheugen onder belasting en muzikale timing vereisen fysieke apparatuur.
 ```sh
 g++ -std=c++17 -I main -Wall -Wextra -Werror test/bridge.cpp -o /tmp/test-bridge
 /tmp/test-bridge
+g++ -std=c++17 -I main/ethernet -Wall -Wextra -Werror test/discovery.cpp -o /tmp/test-discovery
+/tmp/test-discovery
 ```
 
 ### Bouwstenen
 
 - [Ableton Link 3.1.5](https://github.com/Ableton/link/tree/Link-3.1.5) met
-  een beperkte adrestoewijzing voor ethernet in `main/ethernet`.
+  de ethernetselectie in `main/ethernet`. Het script `prepare.py` maakt in
+  `vendor/bridge` een aangepaste kopie van `UdpMessenger.hpp` voor de
+  subnetcontrole en berichtentellers. De vastgezette broncode in
+  `vendor/link` blijft ongewijzigd. GitHub Actions gebruikt dezelfde kopie
+  voor twee Link-processen op een geïsoleerd virtueel ethernetnetwerk.
   Zie de [licentie van Ableton](https://github.com/Ableton/link/blob/Link-3.1.5/LICENSE.md).
   De nieuwe firmwarecode in deze map gebruikt GPL-2.0-or-later.
 - [ESP-IDF W5500](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/api-reference/network/esp_eth.html)

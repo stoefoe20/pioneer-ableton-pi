@@ -8,8 +8,8 @@
 #include <net/if.h>
 #include <cerrno>
 
-#ifndef BRIDGE_ETH_SCANNER
-#error "Ethernet-only scanner required"
+#if !defined(BRIDGE_ETH_SCANNER) || !defined(BRIDGE_LINK_DISCOVERY)
+#error "Run esp32/prepare.py and use the Ethernet scanner and Link discovery headers"
 #endif
 
 static Network net;
@@ -110,6 +110,8 @@ static void publish(const dj::Bridge& b, dj::Time now, dj::Clock c, bool connect
     s.sync = b.sync;
     s.sent = b.sent;
     s.errors = b.errors;
+    s.linkRx = bridge_link::rx.load();
+    s.linkTx = bridge_link::tx.load();
     if (s.fresh) {
         s.owner = b.role.own ? dj::player : b.role.remote ? dj::target : 0;
         s.phase = b.role.phase(b.opts.lock);
@@ -123,7 +125,14 @@ static void publish(const dj::Bridge& b, dj::Time now, dj::Clock c, bool connect
     else if (!connected) s.notice = "Wachten op de ethernetkabel en een IPv4-adres.";
     else if (!s.online) s.notice = "Kan de DJ-poorten niet openen. Controleer de seriële monitor.";
     else if (b.conflict) s.notice = "Nummerconflict. Controleer speler 1 en 4, stop de Pi en verbind ethernet opnieuw.";
-    else if (!c.peers) s.notice = "Zet Ableton Link aan op de Denon-spelers of in Live.";
+    else if (!c.peers && !s.linkTx && bridge_link::sendErrors.load())
+        s.notice = "Versturen van Link-berichten mislukt. Controleer de seriële monitor.";
+    else if (!c.peers && !s.linkTx) s.notice = "Wachten op de eerste Link-uitzending.";
+    else if (!c.peers && !s.linkRx && bridge_link::ignored.load())
+        s.notice = "Link-berichten van een ander subnet. Controleer de IP-adressen van de spelers.";
+    else if (!c.peers && !s.linkRx)
+        s.notice = "Nog geen Link-berichten ontvangen. Controleer Link op de Denons en de ethernetverbinding.";
+    else if (!c.peers) s.notice = "Link-berichten ontvangen. Wachten op een gedeeld tempo.";
     else if (!c.valid()) s.notice = "Link-tempo buiten bereik. Kies 20 tot 300 BPM.";
     else if (!s.participant) s.notice = "Wachten op de DJS-1000 als speler 1.";
     else if (b.stage < 13) s.notice = "De ESP32 meldt zich aan als speler 4…";
@@ -146,13 +155,16 @@ static void run(void*) {
             connected = net.address(ip);
             if (bridge.local && (!connected || ip.ip.addr != bridge.local || ip.netmask.addr != io.mask)) {
                 link.enable(false);
+                bridge_link::configure(0, 0);
                 io.stop();
                 bridge.connect(now, 0, 0, net.mac);
             }
             if (connected && !bridge.local && io.start(ip.netmask.addr)) {
                 bridge.connect(now, ip.ip.addr, ip.netmask.addr, net.mac);
+                bridge_link::configure(ntohl(ip.ip.addr), ntohl(ip.netmask.addr));
                 link.enable(true);
-                ESP_LOGI("bridge", "Ethernet " IPSTR, IP2STR(&ip.ip));
+                ESP_LOGI("bridge", "Ethernet " IPSTR " mask=" IPSTR " Link 224.76.78.75:20808",
+                         IP2STR(&ip.ip), IP2STR(&ip.netmask));
             }
         }
         dj::Clock c{};
@@ -171,8 +183,11 @@ static void run(void*) {
             reportAt = now + 80000;
         }
         if (now >= logAt) {
-            ESP_LOGI("bridge", "peers=%u bpm=%.2f master=%d beats=%u errors=%u minHeap=%u stack=%u",
-                     c.peers, c.bpm, (int)bridge.role.own, bridge.sent, bridge.errors,
+            ESP_LOGI("bridge", "peers=%u bpm=%.2f linkTx=%u linkRx=%u offSubnet=%u linkErrors=%u "
+                     "master=%d beats=%u errors=%u minHeap=%u stack=%u",
+                     c.peers, c.peers ? c.bpm : 0.0, bridge_link::tx.load(), bridge_link::rx.load(),
+                     bridge_link::ignored.load(), bridge_link::sendErrors.load(),
+                     (int)bridge.role.own, bridge.sent, bridge.errors,
                      (unsigned)esp_get_minimum_free_heap_size(), (unsigned)uxTaskGetStackHighWaterMark(nullptr));
             logAt = now + 5000000;
         }

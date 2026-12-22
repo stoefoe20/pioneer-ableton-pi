@@ -11,6 +11,7 @@ struct Snapshot {
     double deckBpm = 0;
     uint32_t ip = 0;
     unsigned sent = 0, errors = 0;
+    unsigned linkRx = 0, linkTx = 0;
     const char* phase = "waiting";
     const char* notice = "";
 };

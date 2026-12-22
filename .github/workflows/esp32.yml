@@ -26,6 +26,18 @@ jobs:
           curl -fsSL --retry 2 https://github.com/Deep-Symmetry/open-beat-control/releases/download/v0.1.1/open-beat-control-0.1.1.jar -o "$jar"
           echo "76affbdfdfa3bbb8e6c042186b77716202824a4452b95815f646a02a6c095666  $jar" | sha256sum -c -
           /tmp/test-bridge packets | java -ea -cp "$jar" esp32/test/Decode.java
+      - name: Verify the Ethernet subnet filter and two real Link peers on different /24s
+        working-directory: esp32
+        run: |
+          g++ -std=c++17 -I main/ethernet -Wall -Wextra -Werror test/discovery.cpp -o "$RUNNER_TEMP/test-discovery"
+          "$RUNNER_TEMP/test-discovery"
+          sh prepare.sh
+          git -C vendor/link submodule update --init --depth 1 modules/asio-standalone
+          g++ -std=c++17 -pthread -DLINK_PLATFORM_LINUX=1 -DLINK_PLATFORM_UNIX=1 \
+            -I main/ethernet -I vendor/bridge -I vendor/link/include \
+            -I vendor/link/modules/asio-standalone/asio/include \
+            test/link_peer.cpp -latomic -o "$RUNNER_TEMP/link-peer"
+          sh test/link_network.sh
   firmware:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -51,7 +63,7 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src/esp32 espressif/idf:v5.5.2 \
             idf.py merge-bin -o /src/dist/link-bridge-${{ matrix.target }}.bin
           git archive --format=tar HEAD esp32 link-panel/web > dist/source.tar
-          tar --append --file=dist/source.tar esp32/vendor/link/include \
+          tar --append --file=dist/source.tar esp32/vendor/bridge esp32/vendor/link/include \
             esp32/vendor/link/LICENSE.md esp32/vendor/link/GNU-GPL-v2.0.md \
             esp32/sdkconfig esp32/dependencies.lock esp32/managed_components
           gzip dist/source.tar

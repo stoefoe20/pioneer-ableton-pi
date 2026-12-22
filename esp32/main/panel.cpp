@@ -153,10 +153,11 @@ static esp_err_t answer(httpd_req_t* r) {
     int n = snprintf(buf, sizeof(buf),
         R"({"obc":%s,"link":%s,"players":[%s],"master":%s,"error":"%s",)"
         R"("master_lock":{"pi":4,"owner":%s,"enabled":%s,"phase":"%s","attempts":%d},)"
-        R"("sent":{"mode":"%s","latency":%d},"ip":"%s","tx":%u,"errors":%u,"heap":%u})",
+        R"("sent":{"mode":"%s","latency":%d},"ip":"%s","linkRx":%u,"linkTx":%u,)"
+        R"("tx":%u,"errors":%u,"heap":%u})",
         s.online ? "true" : "false", link, player, owner, s.notice, owner,
         s.opts.lock ? "true" : "false", s.phase, s.attempts, s.opts.bar ? "bar" : "beat",
-        s.opts.latency, ip, s.sent, s.errors, (unsigned)esp_get_free_heap_size());
+        s.opts.latency, ip, s.linkRx, s.linkTx, s.sent, s.errors, (unsigned)esp_get_free_heap_size());
     if (n < 0 || n >= (int)sizeof(buf)) return ESP_FAIL;
     return httpd_resp_send(r, buf, n);
 }

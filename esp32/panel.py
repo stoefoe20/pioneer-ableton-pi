@@ -14,7 +14,7 @@ page = (page.replace("Raspberry Pi", "ESP32 · Link Bridge")
         .replace("Wachten op spelers. Controleer de netwerkkabels en Open Beat Control.",
                  "Wachten op de DJS-1000 als speler 1.")
         .replace("Open Beat Control", "Ethernet")
-        .replace("Carabiner", "Link-klok")
+        .replace("Carabiner", "Ableton Link")
         .replace("OBC bevestigt deze instellingen niet. Controleer de uitlijning op gehoor.",
                  "Instellingen gelden tot de volgende herstart.")
         .replace("standaard van OBC", "standaard")
@@ -22,6 +22,7 @@ page = (page.replace("Raspberry Pi", "ESP32 · Link Bridge")
         .replace("Pi", "ESP32")
         .replace('<div class="connections panel">', '''<div class="connections panel">
           <div><span>DJ-netwerk</span><span id="ip">—</span></div>
+          <div><span>Link-berichten</span><span id="linkTraffic">—</span></div>
           <div><span>Beats verzonden</span><span id="tx">—</span></div>
           <div><span>Vrij geheugen</span><span id="heap">—</span></div>'''))
 js = (js.replace("Geen OSC-antwoord. Controleer beat-link-pi.service op de Pi.", "Wachten op ethernet.")
@@ -31,12 +32,16 @@ js = (js.replace("Geen OSC-antwoord. Controleer beat-link-pi.service op de Pi.",
       .replace("Geen masterstatus. Controleer of de bridge is bijgewerkt en met --ableton-master draait.",
                "Wachten op de status van de DJS-1000.")
       .replace("Pi", "ESP32")
+      .replace('lamp("carabiner", !!link, link ? "Online" : "Geen antwoord");',
+               'lamp("carabiner", !!link?.peers, link?.peers ? "Verbonden" : "Geen peers");')
+      .replace('link ? link.bpm.toFixed(2)', 'link?.peers ? link.bpm.toFixed(2)')
       .replace('renderPlayers(players, data.master);', '''renderPlayers(players, data.master);
   $("ip").textContent = data.ip || "—";
+  $("linkTraffic").textContent = data.ip ? data.linkRx + " in · " + data.linkTx + " uit" : "—";
   $("tx").textContent = data.tx;
   $("heap").textContent = Math.floor(data.heap / 1024) + " KiB";''')
       .replace('renderPlayers([], null);', '''renderPlayers([], null);
-    $("ip").textContent = $("tx").textContent = $("heap").textContent = "—";'''))
+    $("ip").textContent = $("linkTraffic").textContent = $("tx").textContent = $("heap").textContent = "—";'''))
 assert 'data.heap' in js and 'id="heap"' in page and 'Open Beat Control' not in page
 assert set(re.findall(r'\$\("(\w+)"\)', js)) <= set(re.findall(r'id="(\w+)"', page))
 output = Path(sys.argv[1])
